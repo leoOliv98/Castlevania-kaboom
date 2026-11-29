@@ -12,7 +12,17 @@
     <nav class="navbar">
         <div class="nav-brand">DEVES - Área de Jogo</div>
         <div class="nav-user">
-            Guerreiro(a): <span id="display-username">Aventureiro</span>
+            <div class="nav-actions">
+                <button type="button" class="nav-icon-btn" id="btn-notifications" title="Notificações">
+                    🔔
+                    <span class="nav-badge" id="notif-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends" title="Amigos">
+                    👥
+                    <span class="nav-badge nav-badge-gold" id="friends-badge" style="display: none;">0</span>
+                </button>
+            </div>
+            <span class="nav-greeting">Guerreiro(a): <span id="display-username">Aventureiro</span> <span class="user-id-tag" id="display-userid"></span></span>
             <a href="/dashboard.html" class="btn-logout">Voltar ao Painel</a>
         </div>
     </nav>
