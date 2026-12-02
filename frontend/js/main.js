@@ -21,14 +21,15 @@ loadSprite("background_fase1", "frontend/assets/sprites/fundo-floresta.png");
 loadSprite("background_fase2", "frontend/assets/sprites/fundo-caverna.png");
 
 loadSprite("player", "frontend/assets/sprites/Personagem-Principal-andando.png", {
-    sliceX: 6,
+    sliceX: 5,
     sliceY: 1,
     anims: {
         "idle": { from: 0, to: 0 }, 
-        "walk": { from: 0, to: 5, speed: 12, loop: true }
+        "walk": { from: 0, to: 4, speed: 12, loop: true }
     }
 });
 
+// 5 quadros de 360x191 px. O arco de energia aparece nos quadros 2 e 3 (veja "golpeEspada" em balanceamento.js).
 loadSprite("player_ataque", "frontend/assets/sprites/Personagem-Principal-atacando.png", {
     sliceX: 5, // MUDE AQUI: Coloque o número exato de quadros da animação de ataque
     sliceY: 1,
@@ -48,6 +49,23 @@ loadSprite("player_voando", "frontend/assets/sprites/mago-voando.png", {
     sliceY: 1,
     anims: {
         voar: { from: 0, to: 6, loop: true, speed: 12 }, 
+    },
+});
+
+// Animação de pulo: 7 quadros de 240x330 px (a linha de chão fica 55 px acima da borda de baixo,
+// como no sprite de andar, para a hitbox continuar alinhada). O código escolhe o quadro pela
+// velocidade vertical (ver "ANIMAÇÃO DE PULO" em entidades/jogador.js).
+//   0 = impulso (agachado) | 1, 2 = subindo | 3 = topo do pulo | 4 = caindo | 5, 6 = pouso
+loadSprite("player_pulo", "frontend/assets/sprites/mago-pulando.png", {
+    sliceX: 7,
+    sliceY: 1,
+    anims: {
+        f0: { from: 0, to: 0 },
+        f1: { from: 1, to: 1 },
+        f2: { from: 2, to: 2 },
+        f3: { from: 3, to: 3 },
+        f4: { from: 4, to: 4 },
+        pouso: { from: 5, to: 6, speed: 14, loop: false },
     },
 });
 
@@ -75,6 +93,16 @@ loadSprite("lobo_correndo", "frontend/assets/sprites/lobo-correndo.png", {
         // A animação continua indo do quadro 0 ao 7. 
         // O Kaboom lê da esquerda para direita, de cima para baixo automaticamente.
         "walk": { from: 0, to: 7, speed: 12, loop: true } 
+    }
+});
+
+// Lobo esperando (usado quando uma parede impede o caminho até o jogador): 8 quadros de 202x159 px,
+// com as patas na linha de baixo da célula (como o sprite de correr, o lobo "pisa" na borda inferior).
+loadSprite("lobo_parado", "frontend/assets/sprites/lobo-parado.png", {
+    sliceX: 8,
+    sliceY: 1,
+    anims: {
+        "idle": { from: 0, to: 7, speed: 7, loop: true }
     }
 });
 

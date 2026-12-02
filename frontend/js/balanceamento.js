@@ -13,6 +13,16 @@ export const BALANCEAMENTO = {
         guardiaoEspada: 30,        // espadada do Guardião (fase 1)
         guardiaoPouso: 40,         // pouso do pulo do Guardião (fase 2)
     },
+    // Golpe da espada lateral (tecla Z). A animação "ataque" tem 5 quadros:
+    // 0 e 1 = preparo, 2 = arco de energia, 3 = estocada longa, 4 = recuo.
+    golpeEspada: {
+        quadroInicio: 2,           // quadro (0 a 4) em que o golpe começa a valer: quando o arco aparece
+        duracao: 0.14,             // segundos que o golpe fica ativo (≈ 2 quadros: o arco e a estocada)
+        alcanceInicio: 10,         // px à frente do centro do jogador onde o golpe começa
+        alcanceFim: 100,           // px à frente do centro do jogador onde o golpe termina (antes: 80)
+        altura: 56,                // altura da área do golpe (antes: 40)
+        deslocamentoY: -6,         // px; negativo = sobe a área em relação ao centro do jogador
+    },
     vida: {
         esqueleto: 5,              // a espada (5) derruba em 1 golpe; a bola de fogo (3) em 2
         lobo: 5,
