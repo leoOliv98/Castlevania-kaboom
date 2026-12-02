@@ -8,6 +8,7 @@ import { LEVELS, LEVEL_PADRAO } from "../levels.js";
 import { carregarMapa } from "../mapa.js";
 import { BALANCEAMENTO } from "../balanceamento.js";
 import { ITENS } from "../itens.js";
+import { deslocarSemAtravessar } from "../fisica.js";
 import { flutuar, rotulo, avisoCentral, criarBarraChefe, CORES, FONTE_TITULO, FONTE_TEXTO } from "../ui.js";
 
 export async function cenaJogo(data = { lives: 3 }) {
@@ -460,8 +461,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         player.isKnockbacked = true; 
         const direcaoPerigo = (player.pos.x > posInimigoX) ? 1 : -1;
-        player.pos.x += direcaoPerigo * 60;
-        player.pos.y -= 15;
+        deslocarSemAtravessar(player, direcaoPerigo * 60, -15); // em passos curtos: não atravessa paredes
 
         wait(0.15, () => {
             player.isKnockbacked = false;
@@ -547,7 +547,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         if (enemy.hp > 0) {
             play("som_quebrar", { volume: 0.3 });
-            enemy.pos.x += dirEmpurrao * 8;
+            deslocarSemAtravessar(enemy, dirEmpurrao * 8, 0);
 
             if (enemy.flashCtrl) enemy.flashCtrl.cancel();
             let piscadas = 0;
@@ -568,8 +568,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         enemy.isDead = true; 
         if (enemy.flashCtrl) enemy.flashCtrl.cancel();
         enemy.opacity = 1;
-        enemy.pos.x += dirEmpurrao * 25;
-        enemy.pos.y -= 10;
+        deslocarSemAtravessar(enemy, dirEmpurrao * 25, -10);
         
         enemy.use(sprite("esqueleto_caido")); 
         enemy.use(scale(0.08));
@@ -613,7 +612,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         lobo.hp -= dano;
 
         if (lobo.hp > 0) {
-            lobo.pos.x += dirEmpurrao * 8;
+            deslocarSemAtravessar(lobo, dirEmpurrao * 8, 0);
             if (lobo.flashCtrl) lobo.flashCtrl.cancel();
             let piscadas = 0;
             lobo.flashCtrl = loop(0.1, () => {
@@ -629,7 +628,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             return;
         }
 
-        lobo.pos.x += dirEmpurrao * 15; 
+        deslocarSemAtravessar(lobo, dirEmpurrao * 15, 0);
         flutuar(`-${dano}`, lobo.pos.x, lobo.pos.y - 40, [255, 50, 50], 14, 0.5);
     
         // Isso dispara o evento lobo.on("death") criado no lobos.js
@@ -763,8 +762,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             }
         });
 
-        boss.pos.x += direcao * empurrao; 
-        boss.pos.y -= 10; 
+        deslocarSemAtravessar(boss, direcao * empurrao, -10);
 
         // Se for o primeiro golpe, revela a barra de vida no topo da tela!
         barraLich.mostrar();

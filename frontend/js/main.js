@@ -3,6 +3,27 @@ import { cenaMenu, cenaMorte, cenaGameOver, cenaVitoria } from "./cenas/menu.js"
 import { cenaJogo } from "./cenas/game.js";
 import { carregarFontes } from "./ui.js";
 
+// ===== TRAVA DE TEMPO POR QUADRO =====
+// O Kaboom usa o tempo REAL entre dois quadros como "dt" da física, sem limite. Quando o navegador
+// engasga (montar o mapa grande ao iniciar a fase, decodificar áudio, coletor de lixo, outro programa
+// pesado como o Docker usando a máquina), o quadro seguinte chega com dt de 0,3 s, 1 s ou mais: tudo cai
+// centenas de pixels num único passo, atravessa o chão e os inimigos vão junto.
+// Aqui o relógio entregue ao Kaboom nunca avança mais que DT_MAXIMO por quadro: num engasgo o jogo só
+// fica em câmera lenta por um instante, em vez de atravessar o chão. (Nada disso depende do servidor:
+// o laço do jogo roda inteiro no navegador.)
+const DT_MAXIMO_MS = 1000 / 40;
+(() => {
+    const rafOriginal = window.requestAnimationFrame.bind(window);
+    let ultimoReal = null;
+    let relogio = 0;
+    window.requestAnimationFrame = (cb) => rafOriginal((t) => {
+        if (ultimoReal === null) relogio += 1000 / 60;                          // primeiro quadro: passo normal
+        else relogio += Math.min(Math.max(t - ultimoReal, 0), DT_MAXIMO_MS);    // nunca mais que DT_MAXIMO_MS
+        ultimoReal = t;
+        cb(relogio);
+    });
+})();
+
 kaboom({
     background: [20, 20, 30],
     width: 1280, 

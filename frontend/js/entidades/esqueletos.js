@@ -5,7 +5,7 @@ export function criarEsqueleto(spawnX, spawnY, larguraTotalMapa) {
         sprite("esqueleto", { anim: "walk" }),
         pos(spawnX, spawnY),
         area({ width: 30, height: 50, offset: vec2(0, 5) }),
-        body(),
+        body({ maxVelocity: 1200 }), // limita a velocidade de queda (a gravidade é 2400: quedas longas passariam do chão)
         scale(0.4),
         anchor("center"),
         opacity(1), // permite piscar quando leva um golpe e sobrevive

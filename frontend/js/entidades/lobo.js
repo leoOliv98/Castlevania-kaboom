@@ -46,7 +46,7 @@ export function criarLobo(spawnX, spawnY) {
         sprite("lobo_correndo", { anim: "walk" }),
         pos(spawnX, spawnY),
         area({ shape: caixaLobo(ESCALA_CORRENDO), offset: vec2(0, 10) }),
-        body(),
+        body({ maxVelocity: 1200 }), // limita a velocidade de queda
         anchor("bot"), 
         scale(0.5), 
         "enemy", 

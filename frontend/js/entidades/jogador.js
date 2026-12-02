@@ -32,7 +32,7 @@ export function criarJogador(spawnX, spawnY, opcoes = {}) {
         anchor("center"),
         scale(0.35), // <--- DEFINIDO AQUI: Garante que ele já nasce no tamanho correto!
         area(formaInicial ? { shape: formaInicial } : {}),
-        body(),
+        body({ maxVelocity: 1200 }), // limita a velocidade de queda (a gravidade é 2400: quedas longas passariam do chão)
         "player",
         {
             isInvulnerable: false,
