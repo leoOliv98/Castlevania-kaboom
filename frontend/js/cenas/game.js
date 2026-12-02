@@ -19,6 +19,10 @@ export async function cenaJogo(data = { lives: 3 }) {
     const level = LEVELS[idLevel];
     if (!level) throw new Error(`Level "${idLevel}" não existe em levels.js`);
 
+    // Modo livre: fase escolhida pelo código do menu ("ABACABB"). O tempo NÃO é enviado ao servidor,
+    // então não entra nos melhores tempos nem no histórico de partidas. Vale até voltar ao menu.
+    const semRegistro = data.semRegistro === true;
+
     // --- CRONÔMETRO DA FASE E CONTROLE DE ESTADO ---
     let tempoDecorridoSegundos = data.tempo ?? 0;
     let jogoEncerrado = false;
@@ -361,6 +365,8 @@ export async function cenaJogo(data = { lives: 3 }) {
         const tempoTotal = Math.floor(tempoDecorridoSegundos);
         hudTempo.text = `TEMPO: ${formatarTempo(tempoTotal)}`;
 
+        if (semRegistro) return tempoTotal;   // modo livre: nada é enviado ao servidor
+
         const dadosPartida = {
             status: statusVitoria ? "VITORIA" : "DERROTA",
             tempoSegundos: tempoTotal,
@@ -408,7 +414,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         wait(passo * inimigos.length + 2, () => {
             musicaFase.paused = true;
-            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal });
+            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal, semRegistro });
         });
     }
 
@@ -429,7 +435,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         });
 
         play("som_morte_jogador", { volume: 0.8 });
-        go("death", { lives: currentLives - 1, level: idLevel, tempo: tempoFinal });
+        go("death", { lives: currentLives - 1, level: idLevel, tempo: tempoFinal, semRegistro });
     }
 
     function causarDanoJogador(quantidadeDano, posInimigoX) {
@@ -514,7 +520,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         if (musicaFase) musicaFase.paused = true;
         avisoCentral("FASE CONCLUÍDA!", [120, 255, 120], 56);
         wait(2, () => {
-            if (level.proximoLevel) go("game", { lives: currentLives, level: level.proximoLevel, tempo: tempoDecorridoSegundos });
+            if (level.proximoLevel) go("game", { lives: currentLives, level: level.proximoLevel, tempo: tempoDecorridoSegundos, semRegistro });
             else go("menu");
         });
     });
@@ -790,7 +796,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
             // Mensagem de vitória do chefe + tempo registrado centralizados na tela do jogador
             avisoCentral("CHEFE DERROTADO!", [120, 255, 120], 40, center().y - 200, 3);
-            avisoCentral(`TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
+            avisoCentral(semRegistro ? `MODO LIVRE: TEMPO NÃO REGISTRADO (${formatarTempo(tempoFinal)})` : `TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
 
             // Nos levels em que o Lich é o chefe final (levels.js: fimAoDerrotarLich) o jogo termina aqui
             if (level.fimAoDerrotarLich) {
