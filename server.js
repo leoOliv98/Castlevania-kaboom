@@ -3,7 +3,8 @@ const bcrypt = require('bcrypt');
 const cors = require('cors');
 const path = require('path');
 const crypto = require('crypto');
-const { User, Score, Friendship, Op, inicializarBanco } = require('./database/models');
+const { User, Score, Friendship, UserAchievement, Op, inicializarBanco, garantirBancoPronto } = require('./database/models');
+const { ACHIEVEMENTS_CATALOG, ACHIEVEMENTS_MAP } = require('./database/achievementsCatalog');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,11 +15,11 @@ const SERVER_BOOT_ID = crypto.randomUUID();
 const SESSION_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutos (120.000 ms)
 const activeSessions = new Map(); // sessionToken -> { username, lastActiveAt, tabClosedAt }
 
-// Verifica se o nome de usuário pertence ao administrador ("overlord 1" ou "overlord1")
+// Verifica se o nome de usuário pertence aos administradores ("overlord 1", "overlord1" ou "overlord2")
 function isUsuarioAdmin(username) {
     if (!username || typeof username !== 'string') return false;
     const normalizado = username.trim().toLowerCase();
-    return normalizado === 'overlord 1' || normalizado === 'overlord1';
+    return normalizado === 'overlord 1' || normalizado === 'overlord1' || normalizado === 'overlord2';
 }
 
 // Middlewares essenciais
@@ -45,10 +46,21 @@ app.get('/', (req, res) => {
 // Conexão e tabelas ficam em database/models (ORM)
 inicializarBanco();
 
+// Garante que o PostgreSQL e o ORM estejam conectados antes de atender rotas de banco
+async function exigirBancoConectado(req, res, next) {
+    const conectado = await garantirBancoPronto();
+    if (!conectado) {
+        return res.status(503).json({
+            message: 'Banco de dados PostgreSQL offline. Abra o Docker Desktop ou inicie o PostgreSQL e tente novamente.'
+        });
+    }
+    next();
+}
+
 // ==========================================
 // ROTA DE CADASTRO (REGISTER) - VIA ORM
 // ==========================================
-app.post('/api/register', async (req, res) => {
+app.post('/api/register', exigirBancoConectado, async (req, res) => {
     const { username, email, password } = req.body;
 
     // 1. Validação básica de campos vazios
@@ -96,7 +108,7 @@ app.post('/api/register', async (req, res) => {
 // ==========================================
 // ROTA DE LOGIN (LOGIN) E CONTROLE DE SESSÃO - VIA ORM
 // ==========================================
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', exigirBancoConectado, async (req, res) => {
     const { username, password } = req.body;
 
     if (!username || !password) {
@@ -241,7 +253,7 @@ app.post('/api/logout', (req, res) => {
 // ==========================================
 // ROTA DO ADMINISTRADOR (SOMENTE "overlord 1") - VIA ORM
 // ==========================================
-app.get('/api/admin/users', autenticarSessao, async (req, res) => {
+app.get('/api/admin/users', autenticarSessao, exigirBancoConectado, async (req, res) => {
     if (!isUsuarioAdmin(req.session.username)) {
         return res.status(403).json({ message: 'Acesso negado! Somente o administrador pode visualizar os usuários.' });
     }
@@ -263,7 +275,7 @@ app.get('/api/admin/users', autenticarSessao, async (req, res) => {
 // ==========================================
 
 // Pesquisa usuários existentes por nome de usuário (retorna todos os correspondentes) ou por ID único
-app.get('/api/users/search', autenticarSessao, async (req, res) => {
+app.get('/api/users/search', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const tipo = (req.query.tipo || 'nome').toString().toLowerCase();
     const termo = (req.query.q || '').toString().trim();
     const meuId = req.session.userId;
@@ -351,7 +363,7 @@ app.get('/api/users/search', autenticarSessao, async (req, res) => {
 });
 
 // Envia uma solicitação de amizade para o usuário alvo pelo seu ID único
-app.post('/api/friends/request', autenticarSessao, async (req, res) => {
+app.post('/api/friends/request', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const meuId = req.session.userId;
     const targetUserId = Number(req.body && req.body.targetUserId);
 
@@ -423,7 +435,7 @@ app.post('/api/friends/request', autenticarSessao, async (req, res) => {
 });
 
 // Lista notificações pendentes (convites de amizade recebidos pelo usuário logado)
-app.get('/api/notifications', autenticarSessao, async (req, res) => {
+app.get('/api/notifications', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const meuId = req.session.userId;
 
     try {
@@ -462,7 +474,7 @@ app.get('/api/notifications', autenticarSessao, async (req, res) => {
 });
 
 // Aceita ou recusa uma solicitação de amizade recebida
-app.post('/api/friends/respond', autenticarSessao, async (req, res) => {
+app.post('/api/friends/respond', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const meuId = req.session.userId;
     const requestId = Number(req.body && req.body.requestId);
     const action = ((req.body && req.body.action) || '').toString().toUpperCase();
@@ -498,7 +510,7 @@ app.post('/api/friends/respond', autenticarSessao, async (req, res) => {
 });
 
 // Lista os amigos aceitos do usuário logado
-app.get('/api/friends', autenticarSessao, async (req, res) => {
+app.get('/api/friends', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const meuId = req.session.userId;
 
     try {
@@ -540,7 +552,7 @@ app.get('/api/friends', autenticarSessao, async (req, res) => {
 });
 
 // Remove um amigo da lista
-app.delete('/api/friends/:friendId', autenticarSessao, async (req, res) => {
+app.delete('/api/friends/:friendId', autenticarSessao, exigirBancoConectado, async (req, res) => {
     const meuId = req.session.userId;
     const friendId = Number(req.params.friendId);
 
@@ -572,61 +584,474 @@ app.delete('/api/friends/:friendId', autenticarSessao, async (req, res) => {
 });
 
 // ==========================================
-// ROTAS DE PONTUAÇÃO E HISTÓRICO (SCORES) - VIA ORM
+// ROTAS DE TROFÉUS / CONQUISTAS (ACHIEVEMENTS) - VIA ORM
 // ==========================================
 
-// Salva o resultado da partida enviado pelo Kaboom.js
-app.post('/api/score', async (req, res) => {
-    const { username, status, tempoSegundos } = req.body;
+function normalizarScore(r) {
+    const isZerou = r.status === 'ZEROU' || r.status === 'VITORIA';
+    const isFase = r.status === 'FASE_CONCLUIDA';
+    let progresso = r.progresso_percentual;
+    if (progresso === null || progresso === undefined) {
+        progresso = isZerou ? 100 : (isFase ? 40 : 0);
+    }
+    progresso = Math.max(0, Math.min(100, Number(progresso) || 0));
+
+    const textoBase = `${r.parte_concluida || ''} ${r.fase || ''}`.toLowerCase();
+    let faseLabel = 'Fase 1 - Floresta';
+    if (isZerou || textoBase.includes('fase 2') || textoBase.includes('caverna') || textoBase.includes('lich') || progresso > 40) {
+        faseLabel = 'Fase 2 - Caverna';
+    }
+
+    let progressoFase = r.progresso_fase;
+    if (progressoFase === null || progressoFase === undefined) {
+        if (isZerou || isFase) {
+            progressoFase = 100;
+        } else if (faseLabel === 'Fase 2 - Caverna') {
+            progressoFase = Math.max(0, Math.min(99, Math.round(((progresso - 40) / 60) * 100)));
+        } else {
+            progressoFase = Math.max(0, Math.min(99, Math.round((progresso / 40) * 100)));
+        }
+    }
+    progressoFase = Math.max(0, Math.min(100, Number(progressoFase) || 0));
+
+    let parte = r.parte_concluida;
+    if (!parte) {
+        parte = isZerou
+            ? 'Jogo Completo (Lich Derrotado)'
+            : faseLabel;
+    }
+
+    return {
+        faseLabel,
+        progressoFase,
+        progressoPercentual: progresso,
+        parteConcluida: parte
+    };
+}
+
+function escolherMelhorRegistro(registros) {
+    if (!Array.isArray(registros) || registros.length === 0) {
+        return null;
+    }
+
+    const zeramentos = registros
+        .filter(r => r.status === 'ZEROU' || r.status === 'VITORIA')
+        .sort((a, b) => a.tempo_segundos - b.tempo_segundos || new Date(a.criado_em) - new Date(b.criado_em));
+
+    if (zeramentos.length > 0) {
+        const melhor = zeramentos[0];
+        const norm = normalizarScore(melhor);
+        return {
+            hasPlayed: true,
+            zerou: true,
+            status: 'ZEROU',
+            tempoSegundos: melhor.tempo_segundos,
+            faseLabel: 'Fase 2 - Caverna',
+            parteConcluida: norm.parteConcluida,
+            progressoFase: 100,
+            progressoPercentual: 100,
+            data: melhor.criado_em
+        };
+    }
+
+    const ordenados = registros
+        .map(r => ({ raw: r, norm: normalizarScore(r) }))
+        .sort((a, b) => {
+            if (b.norm.progressoPercentual !== a.norm.progressoPercentual) {
+                return b.norm.progressoPercentual - a.norm.progressoPercentual;
+            }
+            if (b.norm.progressoFase !== a.norm.progressoFase) {
+                return b.norm.progressoFase - a.norm.progressoFase;
+            }
+            const aIsGO = (a.raw.status === 'GAME_OVER' || a.raw.status === 'DERROTA') ? 1 : 0;
+            const bIsGO = (b.raw.status === 'GAME_OVER' || b.raw.status === 'DERROTA') ? 1 : 0;
+            if (bIsGO !== aIsGO) return bIsGO - aIsGO;
+            return a.raw.tempo_segundos - b.raw.tempo_segundos;
+        });
+
+    const melhorTentativa = ordenados[0];
+    return {
+        hasPlayed: true,
+        zerou: false,
+        status: melhorTentativa.raw.status,
+        tempoSegundos: melhorTentativa.raw.tempo_segundos,
+        faseLabel: melhorTentativa.norm.faseLabel,
+        parteConcluida: melhorTentativa.norm.parteConcluida,
+        progressoFase: melhorTentativa.norm.progressoFase,
+        progressoPercentual: melhorTentativa.norm.progressoPercentual,
+        data: melhorTentativa.raw.criado_em
+    };
+}
+
+async function concederConquistaSeNova(userId, username, achievementKey) {
+    const meta = ACHIEVEMENTS_MAP.get(achievementKey);
+    if (!meta) return { newlyUnlocked: false, achievement: null, unlockedAt: null };
+
+    const existente = await UserAchievement.findOne({
+        where: {
+            username,
+            achievement_key: achievementKey
+        }
+    });
+
+    if (existente) {
+        return {
+            newlyUnlocked: false,
+            achievement: meta,
+            unlockedAt: existente.unlocked_at
+        };
+    }
+
+    const criada = await UserAchievement.create({
+        user_id: userId,
+        username,
+        achievement_key: achievementKey,
+        tier: meta.tier
+    });
+
+    return {
+        newlyUnlocked: true,
+        achievement: meta,
+        unlockedAt: criada.unlocked_at
+    };
+}
+
+// Lista todas as conquistas do catálogo indicando quais o usuário logado já desbloqueou
+app.get('/api/achievements', autenticarSessao, exigirBancoConectado, async (req, res) => {
+    try {
+        const desbloqueadas = await UserAchievement.findAll({
+            where: { username: req.session.username },
+            order: [['unlocked_at', 'DESC']]
+        });
+
+        const mapaDesbloqueadas = new Map(
+            desbloqueadas.map(a => [a.achievement_key, a.unlocked_at])
+        );
+
+        // Compatibilidade com registros antigos de 50 inimigos
+        if (mapaDesbloqueadas.has('prata_50_inimigos') && !mapaDesbloqueadas.has('prata_20_inimigos')) {
+            mapaDesbloqueadas.set('prata_20_inimigos', mapaDesbloqueadas.get('prata_50_inimigos'));
+        }
+
+        const achievements = ACHIEVEMENTS_CATALOG.map(meta => ({
+            ...meta,
+            unlocked: mapaDesbloqueadas.has(meta.key),
+            unlockedAt: mapaDesbloqueadas.get(meta.key) || null
+        }));
+
+        const unlockedList = achievements.filter(a => a.unlocked);
+        return res.status(200).json({
+            total: achievements.length,
+            unlockedCount: unlockedList.length,
+            silverUnlocked: unlockedList.filter(a => a.tier === 'PRATA').length,
+            goldUnlocked: unlockedList.filter(a => a.tier === 'OURO').length,
+            rareUnlocked: unlockedList.filter(a => a.tier === 'RARA').length,
+            achievements
+        });
+    } catch (error) {
+        console.error('Erro ao buscar conquistas:', error);
+        return res.status(500).json({ message: 'Erro interno ao buscar troféus.' });
+    }
+});
+
+// Desbloqueia uma conquista para o usuário logado
+app.post('/api/achievements/unlock', autenticarSessao, exigirBancoConectado, async (req, res) => {
+    const { achievementKey, mortesNaPartida, gameOver } = req.body || {};
+
+    const meta = ACHIEVEMENTS_MAP.get(achievementKey);
+    if (!meta) {
+        return res.status(400).json({ message: 'Conquista inválida ou desconhecida.' });
+    }
+
+    if (achievementKey === 'ouro_top5_global' || achievementKey === 'rara_top1_global') {
+        return res.status(403).json({
+            message: 'Conquistas de Top Global são concedidas automaticamente ao zerar o jogo.'
+        });
+    }
+
+    if (gameOver === true) {
+        return res.status(400).json({
+            message: 'Não é possível desbloquear conquistas após Game Over.'
+        });
+    }
+
+    if (meta.requireZeroDeaths && Number(mortesNaPartida) !== 0) {
+        return res.status(400).json({
+            message: 'Esta conquista de Ouro exige zerar o jogo sem morrer nenhuma vez.'
+        });
+    }
+
+    try {
+        const resultado = await concederConquistaSeNova(
+            req.session.userId,
+            req.session.username,
+            achievementKey
+        );
+
+        return res.status(resultado.newlyUnlocked ? 201 : 200).json(resultado);
+    } catch (error) {
+        console.error('Erro ao desbloquear conquista:', error);
+        return res.status(500).json({ message: 'Erro interno ao registrar conquista.' });
+    }
+});
+
+// ==========================================
+// ROTAS DE PONTUAÇÃO, TOP 5 GLOBAL E TEMPOS DOS AMIGOS - VIA ORM
+// ==========================================
+
+// Salva o resultado da partida enviado pelo Kaboom.js e verifica premiação de Top 5 / Top 1 Global
+app.post('/api/score', exigirBancoConectado, async (req, res) => {
+    const {
+        username,
+        status,
+        tempoSegundos,
+        fase,
+        mortes,
+        inimigosEliminados,
+        progressoFase,
+        progressoPercentual,
+        parteConcluida
+    } = req.body;
 
     if (!username || !status || tempoSegundos === undefined) {
         return res.status(400).json({ message: 'Dados incompletos para registrar o score.' });
     }
 
+    const isZerou = status === 'ZEROU' || status === 'VITORIA';
+    const pctCalculado = progressoPercentual !== undefined
+        ? Math.max(0, Math.min(100, Math.round(Number(progressoPercentual) || 0)))
+        : (isZerou ? 100 : (status === 'FASE_CONCLUIDA' ? 40 : 0));
+    const pctFaseCalculado = progressoFase !== undefined
+        ? Math.max(0, Math.min(100, Math.round(Number(progressoFase) || 0)))
+        : (isZerou || status === 'FASE_CONCLUIDA' ? 100 : 0);
+
     try {
-        await Score.create({
+        const criado = await Score.create({
             username,
             status,
-            tempo_segundos: tempoSegundos
+            tempo_segundos: tempoSegundos,
+            fase: fase ?? null,
+            mortes: Number.isFinite(Number(mortes)) ? Number(mortes) : 0,
+            inimigos_eliminados: Number.isFinite(Number(inimigosEliminados)) ? Number(inimigosEliminados) : 0,
+            progresso_percentual: pctCalculado,
+            progresso_fase: pctFaseCalculado,
+            parte_concluida: parteConcluida ?? (isZerou ? 'Jogo Completo (Lich Derrotado)' : (fase || 'Fase 1 - Floresta'))
         });
-        res.status(201).json({ message: 'Pontuação registrada com sucesso!' });
+
+        const newlyUnlockedAchievements = [];
+        let topRank = null;
+
+        if (isZerou) {
+            const top5 = await Score.findAll({
+                attributes: ['id', 'username', 'tempo_segundos', 'criado_em'],
+                where: {
+                    [Op.or]: [
+                        { status: 'ZEROU' },
+                        { status: 'VITORIA' }
+                    ]
+                },
+                order: [['tempo_segundos', 'ASC'], ['criado_em', 'ASC']],
+                limit: 5
+            });
+
+            const rankIndex = top5.findIndex(item => item.id === criado.id);
+            if (rankIndex >= 0 && rankIndex < 5) {
+                topRank = rankIndex + 1;
+                const userRow = await User.findOne({
+                    attributes: ['id', 'username'],
+                    where: { username }
+                });
+
+                if (userRow) {
+                    const top5Res = await concederConquistaSeNova(userRow.id, userRow.username, 'ouro_top5_global');
+                    if (top5Res.newlyUnlocked) newlyUnlockedAchievements.push(top5Res.achievement);
+
+                    if (rankIndex === 0) {
+                        const top1Res = await concederConquistaSeNova(userRow.id, userRow.username, 'rara_top1_global');
+                        if (top1Res.newlyUnlocked) newlyUnlockedAchievements.push(top1Res.achievement);
+                    }
+                }
+            }
+        }
+
+        res.status(201).json({
+            message: 'Pontuação registrada com sucesso!',
+            topRank,
+            newlyUnlockedAchievements
+        });
     } catch (error) {
         console.error('Erro ao salvar score:', error);
         res.status(500).json({ message: 'Erro interno ao salvar pontuação.' });
     }
-}); 
+});
 
-// Retorna as últimas 5 partidas de um usuário específico
-app.get('/api/scores/user/:username', async (req, res) => {
+// Retorna o resumo separado de resultados + melhor porcentagem + melhor tempo detalhado do usuário
+app.get('/api/scores/user/:username/summary', exigirBancoConectado, async (req, res) => {
+    const { username } = req.params;
+
+    try {
+        const registros = await Score.findAll({
+            attributes: ['status', 'tempo_segundos', 'progresso_percentual', 'progresso_fase', 'parte_concluida', 'fase', 'criado_em'],
+            where: { username }
+        });
+
+        let zerou = 0;
+        let fasesConcluidas = 0;
+        let mortes = 0;
+        let gameOvers = 0;
+        let melhorProgresso = 0;
+
+        for (const r of registros) {
+            if (r.status === 'ZEROU' || r.status === 'VITORIA') zerou++;
+            else if (r.status === 'FASE_CONCLUIDA') fasesConcluidas++;
+            else if (r.status === 'MORTE') mortes++;
+            else if (r.status === 'GAME_OVER' || r.status === 'DERROTA') gameOvers++;
+
+            const { progressoPercentual } = normalizarScore(r);
+            if (progressoPercentual > melhorProgresso) {
+                melhorProgresso = progressoPercentual;
+            }
+        }
+
+        const melhorTempo = escolherMelhorRegistro(registros);
+
+        return res.status(200).json({
+            zerou,
+            fasesConcluidas,
+            mortes,
+            gameOvers,
+            melhorProgresso,
+            melhorTempo,
+            totalRegistros: registros.length
+        });
+    } catch (error) {
+        console.error('Erro ao buscar resumo do usuário:', error);
+        return res.status(500).json({ message: 'Erro interno ao buscar resumo pessoal.' });
+    }
+});
+
+// Retorna as últimas 10 partidas/eventos de um usuário específico
+app.get('/api/scores/user/:username', exigirBancoConectado, async (req, res) => {
     const { username } = req.params;
 
     try {
         const historico = await Score.findAll({
-            attributes: ['status', 'tempo_segundos', 'criado_em'],
+            attributes: ['status', 'tempo_segundos', 'fase', 'mortes', 'inimigos_eliminados', 'progresso_percentual', 'progresso_fase', 'parte_concluida', 'criado_em'],
             where: { username },
             order: [['criado_em', 'DESC']],
-            limit: 5
+            limit: 10
         });
-        res.status(200).json(historico);
+        const resposta = historico.map(r => {
+            const norm = normalizarScore(r);
+            return {
+                ...r.toJSON(),
+                faseLabel: norm.faseLabel,
+                progresso_fase: norm.progressoFase,
+                progresso_percentual: norm.progressoPercentual,
+                parte_concluida: norm.parteConcluida
+            };
+        });
+        res.status(200).json(resposta);
     } catch (error) {
         console.error('Erro ao buscar histórico do usuário:', error);
         res.status(500).json({ message: 'Erro interno ao buscar histórico pessoal.' });
     }
 });
 
-// Retorna os 10 melhores tempos (apenas vitórias, ordenados do menor para o maior tempo) para exibir no dashboard.html
-app.get('/api/scores', async (req, res) => {
+// Retorna o Top 5 Global (apenas quem concluiu e zerou o jogo sem Game Over, com data do registro)
+app.get('/api/scores', exigirBancoConectado, async (req, res) => {
     try {
-        const top10 = await Score.findAll({
-            attributes: ['username', 'status', 'tempo_segundos', 'criado_em'],
-            where: { status: 'VITORIA' },
+        const top5 = await Score.findAll({
+            attributes: ['id', 'username', 'status', 'tempo_segundos', 'progresso_percentual', 'parte_concluida', 'criado_em'],
+            where: {
+                [Op.or]: [
+                    { status: 'ZEROU' },
+                    { status: 'VITORIA' }
+                ]
+            },
             order: [['tempo_segundos', 'ASC'], ['criado_em', 'ASC']],
-            limit: 10
+            limit: 5
         });
-        res.status(200).json(top10);
+        res.status(200).json(top5);
     } catch (error) {
         console.error('Erro ao buscar scores:', error);
         res.status(500).json({ message: 'Erro interno ao buscar histórico.' });
+    }
+});
+
+// Lista somente o melhor registro/tempo de cada amigo aceito (zerou ou game over/melhor avanço, parte concluída e %)
+app.get('/api/friends/scores', autenticarSessao, exigirBancoConectado, async (req, res) => {
+    const meuId = req.session.userId;
+
+    try {
+        const aceitos = await Friendship.findAll({
+            where: {
+                [Op.or]: [
+                    { requester_id: meuId },
+                    { addressee_id: meuId }
+                ],
+                status: 'ACEITO'
+            }
+        });
+
+        if (aceitos.length === 0) {
+            return res.status(200).json([]);
+        }
+
+        const todosUsuarios = await User.findAll({
+            attributes: ['id', 'username']
+        });
+        const mapaUsuarios = new Map(todosUsuarios.map(u => [u.id, u.username]));
+
+        const resultado = [];
+        for (const rel of aceitos) {
+            const amigoId = rel.requester_id === meuId ? rel.addressee_id : rel.requester_id;
+            const amigoUsername = mapaUsuarios.get(amigoId);
+            if (!amigoUsername) continue;
+
+            const registros = await Score.findAll({
+                attributes: ['status', 'tempo_segundos', 'fase', 'progresso_percentual', 'progresso_fase', 'parte_concluida', 'criado_em'],
+                where: { username: amigoUsername },
+                order: [['criado_em', 'DESC']]
+            });
+
+            const melhor = escolherMelhorRegistro(registros);
+            if (!melhor) {
+                resultado.push({
+                    id: amigoId,
+                    username: amigoUsername,
+                    hasPlayed: false,
+                    zerou: false,
+                    status: null,
+                    tempoSegundos: null,
+                    faseLabel: '-',
+                    parteConcluida: 'Nenhuma partida registrada',
+                    progressoFase: 0,
+                    progressoPercentual: 0,
+                    data: null
+                });
+                continue;
+            }
+
+            resultado.push({
+                id: amigoId,
+                username: amigoUsername,
+                ...melhor
+            });
+        }
+
+        // Ordena: primeiro quem zerou (menor tempo), depois maior porcentagem de conclusão, por último quem não jogou
+        resultado.sort((a, b) => {
+            if (a.zerou !== b.zerou) return a.zerou ? -1 : 1;
+            if (a.zerou && b.zerou) return a.tempoSegundos - b.tempoSegundos;
+            if (a.hasPlayed !== b.hasPlayed) return a.hasPlayed ? -1 : 1;
+            return b.progressoPercentual - a.progressoPercentual;
+        });
+
+        return res.status(200).json(resultado);
+    } catch (error) {
+        console.error('Erro ao buscar tempos dos amigos:', error);
+        return res.status(500).json({ message: 'Erro interno ao buscar tempos dos amigos.' });
     }
 });
 

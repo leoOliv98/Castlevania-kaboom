@@ -8,7 +8,7 @@ let sessaoEncerrando = false;
 function isUsuarioAdmin(username) {
     if (!username || typeof username !== 'string') return false;
     const normalizado = username.trim().toLowerCase();
-    return normalizado === 'overlord 1' || normalizado === 'overlord1';
+    return normalizado === 'overlord 1' || normalizado === 'overlord1' || normalizado === 'overlord2';
 }
 
 function salvarSessao({ userId, username, sessionToken, serverBootId }) {
@@ -451,12 +451,14 @@ async function atualizarBadgesSociais() {
     const sessionToken = localStorage.getItem('sessionToken');
     const notifBadge = document.getElementById('notif-badge');
     const friendsBadge = document.getElementById('friends-badge');
-    if (!sessionToken || (!notifBadge && !friendsBadge)) return;
+    const trophiesBadge = document.getElementById('trophies-badge');
+    if (!sessionToken || (!notifBadge && !friendsBadge && !trophiesBadge)) return;
 
     try {
-        const [resNotif, resFriends] = await Promise.all([
+        const [resNotif, resFriends, resTrophies] = await Promise.all([
             fetch('/api/notifications', { cache: 'no-store', headers: { 'x-session-token': sessionToken } }),
-            fetch('/api/friends', { cache: 'no-store', headers: { 'x-session-token': sessionToken } })
+            fetch('/api/friends', { cache: 'no-store', headers: { 'x-session-token': sessionToken } }),
+            fetch('/api/achievements', { cache: 'no-store', headers: { 'x-session-token': sessionToken } })
         ]);
 
         if (resNotif.ok && notifBadge) {
@@ -472,7 +474,213 @@ async function atualizarBadgesSociais() {
             friendsBadge.textContent = String(qtdAmigos);
             friendsBadge.style.display = qtdAmigos > 0 ? 'inline-block' : 'none';
         }
+
+        if (resTrophies.ok && trophiesBadge) {
+            const dadosTrofeus = await resTrophies.json();
+            const qtdTrofeus = Number(dadosTrofeus.unlockedCount || 0);
+            trophiesBadge.textContent = String(qtdTrofeus);
+            trophiesBadge.style.display = qtdTrofeus > 0 ? 'inline-block' : 'none';
+        }
     } catch (_) {}
+}
+
+// ==========================================
+// SISTEMA DE TROFÉUS (NÍVEL PRATA, OURO E MAIS RARO)
+// ==========================================
+function svgTrofeu(tier, unlocked) {
+    const corPrincipal = !unlocked
+        ? '#9e9e9e'
+        : tier === 'RARA'
+            ? '#c084fc'
+            : tier === 'OURO'
+                ? '#ffd700'
+                : '#dbe3ee';
+    const corSecundaria = !unlocked
+        ? '#6b6b6b'
+        : tier === 'RARA'
+            ? '#38bdf8'
+            : tier === 'OURO'
+                ? '#e69d00'
+                : '#94a3b8';
+
+    return `
+        <svg class="trophy-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="${corPrincipal}" d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/>
+            <path fill="${corSecundaria}" d="M9 5h6v5a3 3 0 0 1-6 0V5z" opacity="0.45"/>
+        </svg>
+    `;
+}
+
+function renderizarBarraProgresso(pctJogo, pctFase = null) {
+    const valorJogo = Math.max(0, Math.min(100, Number(pctJogo || 0)));
+    const classeCompleta = valorJogo >= 100 ? 'is-complete' : '';
+    const texto = pctFase !== null && pctFase !== undefined
+        ? `Fase: ${Math.max(0, Math.min(100, Number(pctFase || 0)))}% | Jogo: ${valorJogo}%`
+        : `${valorJogo}%`;
+    return `
+        <div class="progress-bar-wrap" title="Conclusão da fase / jogo (${texto})">
+            <div class="progress-bar-fill ${classeCompleta}" style="width: ${valorJogo}%;"></div>
+        </div>
+        <span class="progress-label">${texto}</span>
+    `;
+}
+
+function renderizarCardsTrofeus(container, lista) {
+    if (!container) return;
+    container.innerHTML = '';
+
+    lista.forEach(a => {
+        const tierClass = a.tier === 'RARA'
+            ? 'trophy-rare'
+            : (a.tier === 'OURO' ? 'trophy-gold' : 'trophy-silver');
+        const stateClass = a.unlocked ? 'trophy-unlocked' : 'trophy-locked';
+        const dataDesbloqueio = a.unlockedAt ? new Date(a.unlockedAt).toLocaleString('pt-BR') : '';
+        const statusTexto = a.unlocked
+            ? `Conquistado${dataDesbloqueio ? ` em ${dataDesbloqueio}` : ''}`
+            : 'Não conquistado (Transparente)';
+
+        const card = document.createElement('div');
+        card.className = `trophy-card ${stateClass} ${tierClass}`;
+        card.innerHTML = `
+            <div class="trophy-icon-wrap">
+                ${svgTrofeu(a.tier, a.unlocked)}
+            </div>
+            <div class="trophy-info">
+                <span class="trophy-title">${escaparHtml(a.title)}</span>
+                <span class="trophy-desc">${escaparHtml(a.description)}</span>
+                <span class="trophy-status">${statusTexto}</span>
+            </div>
+        `;
+        container.appendChild(card);
+    });
+}
+
+async function carregarTrofeusUI() {
+    const sessionToken = localStorage.getItem('sessionToken');
+    if (!sessionToken) return;
+
+    const dashRare = document.getElementById('trophies-rare-grid');
+    const dashSilver = document.getElementById('trophies-silver-grid');
+    const dashGold = document.getElementById('trophies-gold-grid');
+    const modalRare = document.getElementById('trophies-modal-rare');
+    const modalSilver = document.getElementById('trophies-modal-silver');
+    const modalGold = document.getElementById('trophies-modal-gold');
+    const summaryBadge = document.getElementById('trophies-summary-badge');
+    const modalSummary = document.getElementById('trophies-modal-summary');
+    const trophiesBadge = document.getElementById('trophies-badge');
+
+    try {
+        const resp = await fetch('/api/achievements', {
+            cache: 'no-store',
+            headers: { 'x-session-token': sessionToken }
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const lista = Array.isArray(data.achievements) ? data.achievements : [];
+        const raras = lista.filter(a => a.tier === 'RARA');
+        const pratas = lista.filter(a => a.tier === 'PRATA');
+        const ouros = lista.filter(a => a.tier === 'OURO');
+
+        if (trophiesBadge) {
+            const qtd = Number(data.unlockedCount || 0);
+            trophiesBadge.textContent = String(qtd);
+            trophiesBadge.style.display = qtd > 0 ? 'inline-block' : 'none';
+        }
+
+        const resumoTexto = `${data.unlockedCount || 0} / ${data.total || lista.length} conquistados (Raro: ${data.rareUnlocked || 0}/${raras.length} | Prata: ${data.silverUnlocked || 0}/${pratas.length} | Ouro: ${data.goldUnlocked || 0}/${ouros.length})`;
+        if (summaryBadge) summaryBadge.textContent = resumoTexto;
+        if (modalSummary) modalSummary.textContent = resumoTexto;
+
+        renderizarCardsTrofeus(dashRare, raras);
+        renderizarCardsTrofeus(dashSilver, pratas);
+        renderizarCardsTrofeus(dashGold, ouros);
+        renderizarCardsTrofeus(modalRare, raras);
+        renderizarCardsTrofeus(modalSilver, pratas);
+        renderizarCardsTrofeus(modalGold, ouros);
+    } catch (error) {
+        console.error('Erro ao carregar troféus:', error);
+    }
+}
+window.atualizarTrofeusUI = carregarTrofeusUI;
+
+async function carregarTemposAmigosUI() {
+    const lista = document.getElementById('friends-ranking-list');
+    const sessionToken = localStorage.getItem('sessionToken');
+    if (!lista || !sessionToken) return;
+
+    lista.innerHTML = `<p class="social-item-sub">Carregando melhores tempos dos amigos...</p>`;
+
+    try {
+        const resp = await fetch('/api/friends/scores', {
+            cache: 'no-store',
+            headers: { 'x-session-token': sessionToken }
+        });
+        const amigos = await resp.json();
+
+        if (!resp.ok) {
+            lista.innerHTML = `<p class="social-item-sub" style="color:#ff6b6b;">${escaparHtml(amigos.message || 'Erro ao carregar tempos dos amigos.')}</p>`;
+            return;
+        }
+
+        if (!Array.isArray(amigos) || amigos.length === 0) {
+            lista.innerHTML = `<p class="social-item-sub" style="text-align:center;padding:0.75rem 0;">Você ainda não possui amigos adicionados.</p>`;
+            return;
+        }
+
+        const formatarSegundos = (s) => {
+            if (s === null || s === undefined) return '--:--';
+            const min = Math.floor(s / 60);
+            const seg = s % 60;
+            return `${String(min).padStart(2, '0')}:${String(seg).padStart(2, '0')}`;
+        };
+
+        lista.innerHTML = '';
+        amigos.forEach((a, idx) => {
+            let statusLabel = 'Sem partidas ainda';
+            let statusColor = '#8c8577';
+
+            if (a.hasPlayed) {
+                if (a.zerou) {
+                    statusLabel = '🏆 Zerou o Jogo';
+                    statusColor = '#4CAF50';
+                } else if (a.status === 'GAME_OVER' || a.status === 'DERROTA') {
+                    statusLabel = `☠️ Game Over na ${a.faseLabel || 'Fase 1'}`;
+                    statusColor = '#F44336';
+                } else if (a.status === 'FASE_CONCLUIDA') {
+                    statusLabel = `✅ Concluiu a ${a.faseLabel || 'Fase 1'}`;
+                    statusColor = '#4FC3F7';
+                } else {
+                    statusLabel = `💀 Morreu na ${a.faseLabel || 'Fase 1'}`;
+                    statusColor = '#FFA726';
+                }
+            }
+
+            const dataTexto = a.data ? new Date(a.data).toLocaleDateString('pt-BR') : '-';
+            const item = document.createElement('div');
+            item.className = 'social-item';
+            item.style.flexWrap = 'wrap';
+            item.innerHTML = `
+                <div class="social-item-info" style="min-width: 210px;">
+                    <span class="social-item-name">#${idx + 1} ${escaparHtml(a.username)} <span class="user-id-tag">#${a.id}</span></span>
+                    <span class="social-item-sub" style="color:${statusColor};font-weight:600;">${escaparHtml(statusLabel)}</span>
+                    <span class="social-item-sub">Parte: ${escaparHtml(a.parteConcluida)}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:1rem;min-width:240px;flex:1;justify-content:flex-end;">
+                    <div style="text-align:right;">
+                        <div class="social-item-name">⏱️ ${formatarSegundos(a.tempoSegundos)}</div>
+                        <div class="social-item-sub">${dataTexto}</div>
+                    </div>
+                    <div class="progress-cell" style="width:150px;">
+                        ${renderizarBarraProgresso(a.progressoPercentual, a.hasPlayed ? a.progressoFase : null)}
+                    </div>
+                </div>
+            `;
+            lista.appendChild(item);
+        });
+    } catch (error) {
+        console.error('Erro ao carregar tempos dos amigos:', error);
+        lista.innerHTML = `<p class="social-item-sub" style="color:#ff6b6b;">Erro ao carregar melhores tempos dos amigos.</p>`;
+    }
 }
 
 async function carregarNotificacoesUI() {
@@ -595,7 +803,54 @@ async function carregarListaAmigosUI() {
 function inicializarSistemaSocial() {
     const btnNotif = document.getElementById('btn-notifications');
     const btnFriends = document.getElementById('btn-friends');
-    if (!btnNotif && !btnFriends) return;
+    const btnFriendsRanking = document.getElementById('btn-friends-ranking');
+    const btnTrophies = document.getElementById('btn-trophies');
+    if (!btnNotif && !btnFriends && !btnFriendsRanking && !btnTrophies) return;
+
+    // Cria modal de Troféus / Conquistas acessível pelo ícone superior
+    const trophiesModal = document.createElement('div');
+    trophiesModal.id = 'trophies-modal';
+    trophiesModal.className = 'social-modal-overlay';
+    trophiesModal.style.display = 'none';
+    trophiesModal.innerHTML = `
+        <div class="social-modal" style="max-width: 780px;">
+            <div class="social-panel-header">
+                <h3>🏆 Troféus &amp; Conquistas</h3>
+                <button type="button" class="social-close-btn" id="close-trophies-modal">✕</button>
+            </div>
+            <p class="social-item-sub" id="trophies-modal-summary" style="margin-bottom: 1rem;">Prata e Ouro podem ser conquistados sem dar Game Over; apenas "Imortal de DEVES" exige 0 mortes.</p>
+            <div class="trophies-tier-block">
+                <h3 class="tier-heading tier-heading-rare">💎 Troféu Mais Raro (Top 1 Global Fixo)</h3>
+                <div class="trophies-grid" id="trophies-modal-rare"></div>
+            </div>
+            <div class="trophies-tier-block">
+                <h3 class="tier-heading tier-heading-silver">🥈 Nível Prata</h3>
+                <div class="trophies-grid" id="trophies-modal-silver"></div>
+            </div>
+            <div class="trophies-tier-block" style="margin-bottom: 0;">
+                <h3 class="tier-heading tier-heading-gold">🥇 Nível Ouro</h3>
+                <div class="trophies-grid" id="trophies-modal-gold"></div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(trophiesModal);
+
+    // Cria modal de Melhores Tempos dos Amigos
+    const friendsRankingModal = document.createElement('div');
+    friendsRankingModal.id = 'friends-ranking-modal';
+    friendsRankingModal.className = 'social-modal-overlay';
+    friendsRankingModal.style.display = 'none';
+    friendsRankingModal.innerHTML = `
+        <div class="social-modal" style="max-width: 720px;">
+            <div class="social-panel-header">
+                <h3>⏱️ Melhores Tempos dos Amigos</h3>
+                <button type="button" class="social-close-btn" id="close-friends-ranking-modal">✕</button>
+            </div>
+            <p class="social-item-sub" style="margin-bottom: 1rem;">Exibe apenas o melhor resultado de cada amigo, indicando se zerou ou teve Game Over, a parte alcançada e a porcentagem de conclusão.</p>
+            <div class="social-list" id="friends-ranking-list"></div>
+        </div>
+    `;
+    document.body.appendChild(friendsRankingModal);
 
     // Cria painel flutuante de Notificações
     const notifPanel = document.createElement('div');
@@ -758,6 +1013,8 @@ function inicializarSistemaSocial() {
     if (btnNotif) {
         btnNotif.addEventListener('click', async () => {
             friendsModal.style.display = 'none';
+            trophiesModal.style.display = 'none';
+            friendsRankingModal.style.display = 'none';
             const aberto = notifPanel.style.display === 'block';
             notifPanel.style.display = aberto ? 'none' : 'block';
             if (!aberto) {
@@ -769,11 +1026,33 @@ function inicializarSistemaSocial() {
     if (btnFriends) {
         btnFriends.addEventListener('click', async () => {
             notifPanel.style.display = 'none';
+            trophiesModal.style.display = 'none';
+            friendsRankingModal.style.display = 'none';
             const myId = localStorage.getItem('userId');
             const modalMyId = document.getElementById('modal-my-id');
             if (modalMyId && myId) modalMyId.textContent = `Seu ID: #${myId}`;
             friendsModal.style.display = 'flex';
             await carregarListaAmigosUI();
+        });
+    }
+
+    if (btnFriendsRanking) {
+        btnFriendsRanking.addEventListener('click', async () => {
+            notifPanel.style.display = 'none';
+            friendsModal.style.display = 'none';
+            trophiesModal.style.display = 'none';
+            friendsRankingModal.style.display = 'flex';
+            await carregarTemposAmigosUI();
+        });
+    }
+
+    if (btnTrophies) {
+        btnTrophies.addEventListener('click', async () => {
+            notifPanel.style.display = 'none';
+            friendsModal.style.display = 'none';
+            friendsRankingModal.style.display = 'none';
+            trophiesModal.style.display = 'flex';
+            await carregarTrofeusUI();
         });
     }
 
@@ -785,20 +1064,37 @@ function inicializarSistemaSocial() {
         friendsModal.style.display = 'none';
     });
 
+    document.getElementById('close-friends-ranking-modal').addEventListener('click', () => {
+        friendsRankingModal.style.display = 'none';
+    });
+
+    document.getElementById('close-trophies-modal').addEventListener('click', () => {
+        trophiesModal.style.display = 'none';
+    });
+
     friendsModal.addEventListener('click', (e) => {
         if (e.target === friendsModal) friendsModal.style.display = 'none';
+    });
+
+    friendsRankingModal.addEventListener('click', (e) => {
+        if (e.target === friendsRankingModal) friendsRankingModal.style.display = 'none';
+    });
+
+    trophiesModal.addEventListener('click', (e) => {
+        if (e.target === trophiesModal) trophiesModal.style.display = 'none';
     });
 }
 
 // ==========================================
-// CARREGAMENTO DOS DADOS NO DASHBOARD (Leaderboard + Histórico Pessoal + Admin + Social)
+// CARREGAMENTO DOS DADOS NO DASHBOARD (Top 5 Global + Histórico Pessoal + Troféus + Admin + Social)
 // ==========================================
 document.addEventListener("DOMContentLoaded", async () => {
     configurarBotaoAdmin('btn-toggle-admin');
     inicializarSistemaSocial();
     atualizarBadgesSociais();
+    carregarTrofeusUI();
 
-    // 1. CARREGA O LEADERBOARD GLOBAL (Top 10 - Melhores Tempos)
+    // 1. CARREGA O LEADERBOARD GLOBAL (Top 5 - Quem zerou o jogo com menor tempo + data)
     const tbodyLeaderboard = document.getElementById("leaderboard-tbody") || document.querySelector(".leaderboard-section .leaderboard-table tbody");
     if (tbodyLeaderboard) {
         try {
@@ -808,7 +1104,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             tbodyLeaderboard.innerHTML = ""; 
 
             if (!Array.isArray(ranking) || ranking.length === 0) {
-                tbodyLeaderboard.innerHTML = `<tr><td colspan="3" style="text-align: center;">Nenhum speedrun registrado ainda. Seja o primeiro!</td></tr>`;
+                tbodyLeaderboard.innerHTML = `<tr><td colspan="4" style="text-align: center;">Nenhum jogador zerou o jogo ainda. Seja o primeiro!</td></tr>`;
             } else {
                 ranking.forEach((partida, index) => {
                     const tr = document.createElement("tr");
@@ -816,24 +1112,72 @@ document.addEventListener("DOMContentLoaded", async () => {
                     const minutos = Math.floor(partida.tempo_segundos / 60);
                     const segundos = partida.tempo_segundos % 60;
                     const tempoFormatado = `${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
+                    const dataFormatada = partida.criado_em ? new Date(partida.criado_em).toLocaleDateString('pt-BR') : '-';
 
                     tr.innerHTML = `
                         <td>#${index + 1}</td>
-                        <td>${partida.username}</td>
+                        <td>${escaparHtml(partida.username)}</td>
                         <td>${tempoFormatado}</td>
+                        <td>${dataFormatada}</td>
                     `;
                     tbodyLeaderboard.appendChild(tr);
                 });
             }
         } catch (error) {
-            console.error("Erro ao carregar o Leaderboard:", error);
-            tbodyLeaderboard.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ff6b6b;">Erro ao carregar os tempos.</td></tr>`;
+            console.error("Erro ao carregar o Top 5 Global:", error);
+            tbodyLeaderboard.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #ff6b6b;">Erro ao carregar os tempos.</td></tr>`;
         }
     }
 
-    // 2. CARREGA AS ÚLTIMAS 5 PARTIDAS DO USUÁRIO LOGADO (Com status de Vitória/Morte)
+    // 2. CARREGA RESUMO SEPARADO E HISTÓRICO DETALHADO DO USUÁRIO LOGADO
     const tbodyUserHistory = document.getElementById("user-history-tbody") || document.querySelector(".user-history-table tbody");
     const loggedUser = localStorage.getItem('loggedUser') || localStorage.getItem('username');
+
+    if (loggedUser) {
+        try {
+            const resSummary = await fetch(`/api/scores/user/${encodeURIComponent(loggedUser)}/summary`, { cache: 'no-store' });
+            if (resSummary.ok) {
+                const resumo = await resSummary.json();
+                const elZerou = document.getElementById('stats-zerou');
+                const elFases = document.getElementById('stats-fases');
+                const elMortes = document.getElementById('stats-mortes');
+                const elGameOvers = document.getElementById('stats-gameovers');
+                const elMelhorProgresso = document.getElementById('stats-melhor-progresso');
+                if (elZerou) elZerou.textContent = String(resumo.zerou ?? 0);
+                if (elFases) elFases.textContent = String(resumo.fasesConcluidas ?? 0);
+                if (elMortes) elMortes.textContent = String(resumo.mortes ?? 0);
+                if (elGameOvers) elGameOvers.textContent = String(resumo.gameOvers ?? 0);
+                if (elMelhorProgresso) elMelhorProgresso.textContent = `${resumo.melhorProgresso ?? 0}%`;
+
+                const bestCard = document.getElementById('user-best-run-card');
+                const bestTitle = document.getElementById('best-run-title');
+                const bestDetail = document.getElementById('best-run-detail');
+                const bestTime = document.getElementById('best-run-time');
+                const bestProgress = document.getElementById('best-run-progress');
+                if (bestCard && resumo.melhorTempo && resumo.melhorTempo.hasPlayed) {
+                    const mt = resumo.melhorTempo;
+                    const min = Math.floor((mt.tempoSegundos || 0) / 60);
+                    const seg = (mt.tempoSegundos || 0) % 60;
+                    const tempoTxt = `${String(min).padStart(2, '0')}:${String(seg).padStart(2, '0')}`;
+                    const statusMelhor = mt.zerou
+                        ? '🏆 Zerou o Jogo Completo'
+                        : (mt.status === 'GAME_OVER' || mt.status === 'DERROTA')
+                            ? `☠️ Game Over na ${mt.faseLabel}`
+                            : (mt.status === 'FASE_CONCLUIDA')
+                                ? `✅ Concluiu a ${mt.faseLabel}`
+                                : `💀 Morreu na ${mt.faseLabel}`;
+
+                    bestTitle.textContent = statusMelhor;
+                    bestDetail.textContent = `Parte alcançada: ${mt.parteConcluida} • Fase: ${mt.progressoFase}% | Jogo: ${mt.progressoPercentual}%`;
+                    bestTime.textContent = tempoTxt;
+                    bestProgress.innerHTML = renderizarBarraProgresso(mt.progressoPercentual, mt.progressoFase);
+                    bestCard.style.display = 'flex';
+                }
+            }
+        } catch (error) {
+            console.error("Erro ao carregar resumo pessoal:", error);
+        }
+    }
 
     if (tbodyUserHistory && loggedUser) {
         try {
@@ -843,9 +1187,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             tbodyUserHistory.innerHTML = "";
 
             if (!Array.isArray(historico) || historico.length === 0) {
-                tbodyUserHistory.innerHTML = `<tr><td colspan="3" style="text-align: center;">Você ainda não jogou nenhuma partida. Jogue agora!</td></tr>`;
+                tbodyUserHistory.innerHTML = `<tr><td colspan="6" style="text-align: center;">Você ainda não jogou nenhuma partida. Jogue agora!</td></tr>`;
                 return;
             }
+
+            const mapaStatus = {
+                ZEROU: { texto: "🏆 ZEROU O JOGO", cor: "#4CAF50" },
+                VITORIA: { texto: "🏆 ZEROU O JOGO", cor: "#4CAF50" },
+                FASE_CONCLUIDA: { texto: "✅ PASSOU DE FASE", cor: "#4FC3F7" },
+                MORTE: { texto: "💀 MORREU (PERDEU VIDA)", cor: "#FFA726" },
+                GAME_OVER: { texto: "☠️ GAME OVER", cor: "#F44336" },
+                DERROTA: { texto: "☠️ GAME OVER", cor: "#F44336" },
+            };
 
             historico.forEach(partida => {
                 const tr = document.createElement("tr");
@@ -854,15 +1207,18 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const segundos = partida.tempo_segundos % 60;
                 const tempoFormatado = `${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
                 
-                const foiVitoria = partida.status === "VITORIA";
-                const corStatus = foiVitoria ? "#4CAF50" : "#F44336";
-                const textoStatus = foiVitoria ? "VITÓRIA" : "DERROTA (MORTE)";
-                
+                const infoStatus = mapaStatus[partida.status] || { texto: escaparHtml(partida.status), cor: "#d3cbb8" };
+                const parteTexto = escaparHtml(partida.parte_concluida || partida.fase || '-');
+                const abates = Number(partida.inimigos_eliminados ?? 0);
+                const mortes = Number(partida.mortes ?? 0);
                 const dataFormatada = partida.criado_em ? new Date(partida.criado_em).toLocaleString('pt-BR') : '';
 
                 tr.innerHTML = `
-                    <td style="color: ${corStatus}; font-weight: bold;">${textoStatus}</td>
+                    <td style="color: ${infoStatus.cor}; font-weight: bold;">${infoStatus.texto}</td>
+                    <td>${parteTexto}</td>
+                    <td class="progress-cell">${renderizarBarraProgresso(partida.progresso_percentual, partida.progresso_fase)}</td>
                     <td>${tempoFormatado}</td>
+                    <td>⚔️ ${abates} / 💀 ${mortes}</td>
                     <td>${dataFormatada}</td>
                 `;
                 tbodyUserHistory.appendChild(tr);
@@ -870,7 +1226,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         } catch (error) {
             console.error("Erro ao carregar histórico pessoal:", error);
-            tbodyUserHistory.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ff6b6b;">Erro ao carregar seu histórico.</td></tr>`;
+            tbodyUserHistory.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #ff6b6b;">Erro ao carregar seu histórico.</td></tr>`;
         }
     }
 });

@@ -231,6 +231,13 @@ class ORM {
         return model;
     }
 
+    setPool(novoPool) {
+        this.pool = novoPool;
+        for (const model of Object.values(this.models)) {
+            model.pool = novoPool;
+        }
+    }
+
     async sync() {
         for (const model of Object.values(this.models)) {
             await model.sync();
