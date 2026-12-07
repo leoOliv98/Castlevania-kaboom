@@ -6,6 +6,8 @@
 const Op = {
     or: Symbol('Op.or'),
     and: Symbol('Op.and'),
+    ilike: Symbol('Op.ilike'),
+    ne: Symbol('Op.ne'),
 };
 
 const DataTypes = {
@@ -110,6 +112,18 @@ class Model {
             }
 
             for (const [campo, valor] of Object.entries(condObj)) {
+                if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+                    if (valor[Op.ilike] !== undefined) {
+                        values.push(valor[Op.ilike]);
+                        partes.push(`${campo} ILIKE $${paramIndex++}`);
+                        continue;
+                    }
+                    if (valor[Op.ne] !== undefined) {
+                        values.push(valor[Op.ne]);
+                        partes.push(`${campo} <> $${paramIndex++}`);
+                        continue;
+                    }
+                }
                 values.push(valor);
                 partes.push(`${campo} = $${paramIndex++}`);
             }

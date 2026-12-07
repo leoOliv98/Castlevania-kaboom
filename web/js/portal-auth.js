@@ -11,8 +11,11 @@ function isUsuarioAdmin(username) {
     return normalizado === 'overlord 1' || normalizado === 'overlord1';
 }
 
-function salvarSessao({ username, sessionToken, serverBootId }) {
+function salvarSessao({ userId, username, sessionToken, serverBootId }) {
     const agora = String(Date.now());
+    if (userId !== undefined && userId !== null) {
+        localStorage.setItem('userId', String(userId));
+    }
     localStorage.setItem('loggedUser', username);
     localStorage.setItem('username', username);
     localStorage.setItem('sessionToken', sessionToken);
@@ -22,6 +25,7 @@ function salvarSessao({ username, sessionToken, serverBootId }) {
 }
 
 function limparSessaoLocal() {
+    localStorage.removeItem('userId');
     localStorage.removeItem('loggedUser');
     localStorage.removeItem('username');
     localStorage.removeItem('sessionToken');
@@ -131,9 +135,14 @@ async function validarSessaoComServidor() {
             };
         }
 
+        if (data.userId !== undefined && data.userId !== null) {
+            localStorage.setItem('userId', String(data.userId));
+            const elUserId = document.getElementById('display-userid');
+            if (elUserId) elUserId.textContent = `#${data.userId}`;
+        }
         localStorage.setItem('lastActiveAt', String(Date.now()));
         localStorage.removeItem('tabClosedAt');
-        return { valid: true, username: data.username };
+        return { valid: true, userId: data.userId, username: data.username };
     } catch (error) {
         return {
             valid: false,
@@ -198,6 +207,7 @@ if (loginForm) {
             if (response.ok) {
                 const nomeUsuario = result.username || username;
                 salvarSessao({
+                    userId: result.userId,
                     username: nomeUsuario,
                     sessionToken: result.sessionToken,
                     serverBootId: result.serverBootId
@@ -281,21 +291,30 @@ if (displayUsername) {
         forcarRelogin('Sua sessão expirou após 2 minutos com a aba fechada. Faça login novamente.');
     } else {
         displayUsername.textContent = loggedUser;
+        const storedUserId = localStorage.getItem('userId');
+        const elUserId = document.getElementById('display-userid');
+        if (elUserId && storedUserId) {
+            elUserId.textContent = `#${storedUserId}`;
+        }
         registrarEventosFechamentoAba();
 
         // Verifica imediatamente com o servidor ao abrir a página
         validarSessaoComServidor().then(status => {
             if (!status.valid) {
                 forcarRelogin(status.message, Boolean(status.servidorOffline));
+            } else {
+                atualizarBadgesSociais();
             }
         });
 
-        // Monitora continuamente se o servidor foi fechado ou reiniciado
+        // Monitora continuamente se o servidor foi fechado ou reiniciado + atualiza notificações
         setInterval(async () => {
             if (sessaoEncerrando) return;
             const status = await validarSessaoComServidor();
             if (!status.valid) {
                 forcarRelogin(status.message, Boolean(status.servidorOffline));
+            } else {
+                atualizarBadgesSociais();
             }
         }, INTERVALO_HEARTBEAT_MS);
     }
@@ -411,10 +430,373 @@ function configurarBotaoAdmin(idBotao) {
 }
 
 // ==========================================
-// CARREGAMENTO DOS DADOS NO DASHBOARD (Leaderboard + Histórico Pessoal + Admin)
+// SISTEMA SOCIAL: NOTIFICAÇÕES E AMIGOS (PESQUISA POR NOME OU ID)
+// ==========================================
+function getAuthHeaders() {
+    return {
+        'Content-Type': 'application/json',
+        'x-session-token': localStorage.getItem('sessionToken') || ''
+    };
+}
+
+function escaparHtml(texto) {
+    return String(texto ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+async function atualizarBadgesSociais() {
+    const sessionToken = localStorage.getItem('sessionToken');
+    const notifBadge = document.getElementById('notif-badge');
+    const friendsBadge = document.getElementById('friends-badge');
+    if (!sessionToken || (!notifBadge && !friendsBadge)) return;
+
+    try {
+        const [resNotif, resFriends] = await Promise.all([
+            fetch('/api/notifications', { cache: 'no-store', headers: { 'x-session-token': sessionToken } }),
+            fetch('/api/friends', { cache: 'no-store', headers: { 'x-session-token': sessionToken } })
+        ]);
+
+        if (resNotif.ok && notifBadge) {
+            const notifs = await resNotif.json();
+            const qtd = Array.isArray(notifs) ? notifs.length : 0;
+            notifBadge.textContent = String(qtd);
+            notifBadge.style.display = qtd > 0 ? 'inline-block' : 'none';
+        }
+
+        if (resFriends.ok && friendsBadge) {
+            const amigos = await resFriends.json();
+            const qtdAmigos = Array.isArray(amigos) ? amigos.length : 0;
+            friendsBadge.textContent = String(qtdAmigos);
+            friendsBadge.style.display = qtdAmigos > 0 ? 'inline-block' : 'none';
+        }
+    } catch (_) {}
+}
+
+async function carregarNotificacoesUI() {
+    const lista = document.getElementById('notifications-list');
+    if (!lista) return;
+
+    lista.innerHTML = `<p class="social-item-sub">Carregando notificações...</p>`;
+
+    try {
+        const resp = await fetch('/api/notifications', {
+            cache: 'no-store',
+            headers: { 'x-session-token': localStorage.getItem('sessionToken') || '' }
+        });
+        const notifs = await resp.json();
+
+        if (!Array.isArray(notifs) || notifs.length === 0) {
+            lista.innerHTML = `<p class="social-item-sub" style="text-align:center;padding:0.75rem 0;">Nenhuma notificação pendente.</p>`;
+            return;
+        }
+
+        lista.innerHTML = '';
+        notifs.forEach(n => {
+            const item = document.createElement('div');
+            item.className = 'social-item';
+            item.innerHTML = `
+                <div class="social-item-info">
+                    <span class="social-item-name">${escaparHtml(n.requesterUsername)} <span class="user-id-tag">#${n.requesterId}</span></span>
+                    <span class="social-item-sub">Enviou um pedido de amizade</span>
+                </div>
+                <div style="display:flex;gap:0.4rem;">
+                    <button type="button" class="social-btn social-btn-accept" data-action="ACEITAR" data-req="${n.requestId}">Aceitar</button>
+                    <button type="button" class="social-btn social-btn-reject" data-action="RECUSAR" data-req="${n.requestId}">Recusar</button>
+                </div>
+            `;
+            lista.appendChild(item);
+        });
+
+        lista.querySelectorAll('button[data-req]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const requestId = Number(btn.getAttribute('data-req'));
+                const action = btn.getAttribute('data-action');
+                await responderSolicitacaoAmizade(requestId, action);
+            });
+        });
+    } catch (error) {
+        console.error('Erro ao carregar notificações:', error);
+        lista.innerHTML = `<p class="social-item-sub" style="color:#ff6b6b;">Erro ao carregar notificações.</p>`;
+    }
+}
+
+async function responderSolicitacaoAmizade(requestId, action) {
+    try {
+        const resp = await fetch('/api/friends/respond', {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ requestId, action })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            alert(data.message || 'Erro ao responder solicitação.');
+        }
+        await Promise.all([
+            carregarNotificacoesUI(),
+            carregarListaAmigosUI(),
+            atualizarBadgesSociais()
+        ]);
+    } catch (error) {
+        console.error('Erro ao responder pedido:', error);
+    }
+}
+
+async function carregarListaAmigosUI() {
+    const lista = document.getElementById('friends-list');
+    if (!lista) return;
+
+    lista.innerHTML = `<p class="social-item-sub">Carregando amigos...</p>`;
+
+    try {
+        const resp = await fetch('/api/friends', {
+            cache: 'no-store',
+            headers: { 'x-session-token': localStorage.getItem('sessionToken') || '' }
+        });
+        const amigos = await resp.json();
+
+        if (!Array.isArray(amigos) || amigos.length === 0) {
+            lista.innerHTML = `<p class="social-item-sub" style="text-align:center;padding:0.75rem 0;">Você ainda não adicionou nenhum amigo.</p>`;
+            return;
+        }
+
+        lista.innerHTML = '';
+        amigos.forEach(amigo => {
+            const item = document.createElement('div');
+            item.className = 'social-item';
+            item.innerHTML = `
+                <div class="social-item-info">
+                    <span class="social-item-name">${escaparHtml(amigo.username)} <span class="user-id-tag">#${amigo.id}</span></span>
+                    <span class="social-item-sub">Amigo conectado</span>
+                </div>
+                <button type="button" class="social-btn social-btn-reject" data-remove-friend="${amigo.id}">Remover</button>
+            `;
+            lista.appendChild(item);
+        });
+
+        lista.querySelectorAll('button[data-remove-friend]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const friendId = Number(btn.getAttribute('data-remove-friend'));
+                await fetch(`/api/friends/${friendId}`, {
+                    method: 'DELETE',
+                    headers: { 'x-session-token': localStorage.getItem('sessionToken') || '' }
+                });
+                await Promise.all([carregarListaAmigosUI(), atualizarBadgesSociais()]);
+            });
+        });
+    } catch (error) {
+        console.error('Erro ao carregar amigos:', error);
+        lista.innerHTML = `<p class="social-item-sub" style="color:#ff6b6b;">Erro ao carregar amigos.</p>`;
+    }
+}
+
+function inicializarSistemaSocial() {
+    const btnNotif = document.getElementById('btn-notifications');
+    const btnFriends = document.getElementById('btn-friends');
+    if (!btnNotif && !btnFriends) return;
+
+    // Cria painel flutuante de Notificações
+    const notifPanel = document.createElement('div');
+    notifPanel.id = 'notifications-panel';
+    notifPanel.className = 'social-dropdown';
+    notifPanel.style.display = 'none';
+    notifPanel.innerHTML = `
+        <div class="social-panel-header">
+            <h3>🔔 Notificações</h3>
+            <button type="button" class="social-close-btn" id="close-notif-panel">✕</button>
+        </div>
+        <div class="social-list" id="notifications-list"></div>
+    `;
+    document.body.appendChild(notifPanel);
+
+    // Cria modal de Amigos e Busca por Nome / ID
+    const friendsModal = document.createElement('div');
+    friendsModal.id = 'friends-modal';
+    friendsModal.className = 'social-modal-overlay';
+    friendsModal.style.display = 'none';
+    friendsModal.innerHTML = `
+        <div class="social-modal">
+            <div class="social-panel-header">
+                <h3>👥 Amigos &amp; Convites <span class="user-id-tag" id="modal-my-id"></span></h3>
+                <button type="button" class="social-close-btn" id="close-friends-modal">✕</button>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <p class="social-item-sub" style="margin-bottom: 0.6rem;">Pesquise jogadores existentes por <strong>Nome de Usuário</strong> ou pelo <strong>ID Único</strong> para enviar um convite:</p>
+                <div class="search-mode-tabs">
+                    <button type="button" class="search-tab-btn active" data-search-mode="nome">Por Nome de Usuário</button>
+                    <button type="button" class="search-tab-btn" data-search-mode="id">Por ID Único</button>
+                </div>
+                <form id="friend-search-form" class="friend-search-row">
+                    <input type="text" id="friend-search-input" placeholder="Digite o nome do usuário..." required>
+                    <button type="submit" class="social-btn">Pesquisar</button>
+                </form>
+                <div id="friend-search-feedback" class="social-feedback" style="display: none;"></div>
+                <div id="friend-search-results" class="social-list"></div>
+            </div>
+
+            <div>
+                <h3 style="font-size: 1.1rem; margin-bottom: 0.75rem; border-bottom: 1px solid rgba(194,163,83,0.25); padding-bottom: 0.4rem;">Meus Amigos</h3>
+                <div id="friends-list" class="social-list"></div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(friendsModal);
+
+    let modoBusca = 'nome';
+    const inputBusca = document.getElementById('friend-search-input');
+    const feedbackBusca = document.getElementById('friend-search-feedback');
+    const resultadosBusca = document.getElementById('friend-search-results');
+
+    friendsModal.querySelectorAll('.search-tab-btn').forEach(tab => {
+        tab.addEventListener('click', () => {
+            friendsModal.querySelectorAll('.search-tab-btn').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            modoBusca = tab.getAttribute('data-search-mode');
+            inputBusca.value = '';
+            inputBusca.type = modoBusca === 'id' ? 'number' : 'text';
+            inputBusca.placeholder = modoBusca === 'id'
+                ? 'Digite o ID único do jogador (ex: 2)...'
+                : 'Digite o nome do usuário...';
+            feedbackBusca.style.display = 'none';
+            resultadosBusca.innerHTML = '';
+        });
+    });
+
+    async function executarBuscaUsuarios() {
+        const q = inputBusca.value.trim();
+        if (!q) return;
+
+        feedbackBusca.style.display = 'block';
+        feedbackBusca.style.color = '#d3cbb8';
+        feedbackBusca.textContent = 'Pesquisando...';
+        resultadosBusca.innerHTML = '';
+
+        try {
+            const resp = await fetch(`/api/users/search?tipo=${encodeURIComponent(modoBusca)}&q=${encodeURIComponent(q)}`, {
+                cache: 'no-store',
+                headers: { 'x-session-token': localStorage.getItem('sessionToken') || '' }
+            });
+            const data = await resp.json();
+
+            if (!resp.ok) {
+                feedbackBusca.style.color = '#ff6b6b';
+                feedbackBusca.textContent = data.message || 'Erro na pesquisa.';
+                return;
+            }
+
+            if (!data.found || !Array.isArray(data.users) || data.users.length === 0) {
+                feedbackBusca.style.color = '#ff6b6b';
+                feedbackBusca.textContent = data.message || 'Usuário não encontrado.';
+                return;
+            }
+
+            feedbackBusca.style.color = '#a5d6a7';
+            feedbackBusca.textContent = data.users.length > 1
+                ? `${data.users.length} usuários encontrados. Escolha pelo ID para enviar o convite:`
+                : '1 usuário encontrado:';
+
+            resultadosBusca.innerHTML = '';
+            data.users.forEach(u => {
+                const row = document.createElement('div');
+                row.className = 'social-item';
+
+                let acaoHtml = '';
+                if (u.relationStatus === 'SELF') {
+                    acaoHtml = `<span class="social-item-sub">Você</span>`;
+                } else if (u.relationStatus === 'AMIGO') {
+                    acaoHtml = `<span class="social-item-sub" style="color:#4CAF50;">✓ Já são amigos</span>`;
+                } else if (u.relationStatus === 'ENVIADO') {
+                    acaoHtml = `<span class="social-item-sub" style="color:#c2a353;">⏳ Convite enviado</span>`;
+                } else if (u.relationStatus === 'RECEBIDO') {
+                    acaoHtml = `<span class="social-item-sub" style="color:#64ffda;">🔔 Te enviou convite</span>`;
+                } else {
+                    acaoHtml = `<button type="button" class="social-btn social-btn-accept" data-invite-id="${u.id}">Enviar Convite</button>`;
+                }
+
+                row.innerHTML = `
+                    <div class="social-item-info">
+                        <span class="social-item-name">${escaparHtml(u.username)} <span class="user-id-tag">#${u.id}</span></span>
+                        <span class="social-item-sub">ID único: ${u.id}</span>
+                    </div>
+                    <div>${acaoHtml}</div>
+                `;
+                resultadosBusca.appendChild(row);
+            });
+
+            resultadosBusca.querySelectorAll('button[data-invite-id]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const targetUserId = Number(btn.getAttribute('data-invite-id'));
+                    const respInv = await fetch('/api/friends/request', {
+                        method: 'POST',
+                        headers: getAuthHeaders(),
+                        body: JSON.stringify({ targetUserId })
+                    });
+                    const resInv = await respInv.json();
+                    feedbackBusca.style.display = 'block';
+                    feedbackBusca.style.color = respInv.ok ? '#a5d6a7' : '#ff6b6b';
+                    feedbackBusca.textContent = resInv.message || (respInv.ok ? 'Convite enviado!' : 'Erro ao enviar convite.');
+                    if (respInv.ok) {
+                        btn.outerHTML = `<span class="social-item-sub" style="color:#c2a353;">⏳ Convite enviado</span>`;
+                    }
+                });
+            });
+        } catch (error) {
+            console.error('Erro ao buscar usuários:', error);
+            feedbackBusca.style.color = '#ff6b6b';
+            feedbackBusca.textContent = 'Erro ao conectar com o servidor.';
+        }
+    }
+
+    document.getElementById('friend-search-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await executarBuscaUsuarios();
+    });
+
+    if (btnNotif) {
+        btnNotif.addEventListener('click', async () => {
+            friendsModal.style.display = 'none';
+            const aberto = notifPanel.style.display === 'block';
+            notifPanel.style.display = aberto ? 'none' : 'block';
+            if (!aberto) {
+                await carregarNotificacoesUI();
+            }
+        });
+    }
+
+    if (btnFriends) {
+        btnFriends.addEventListener('click', async () => {
+            notifPanel.style.display = 'none';
+            const myId = localStorage.getItem('userId');
+            const modalMyId = document.getElementById('modal-my-id');
+            if (modalMyId && myId) modalMyId.textContent = `Seu ID: #${myId}`;
+            friendsModal.style.display = 'flex';
+            await carregarListaAmigosUI();
+        });
+    }
+
+    document.getElementById('close-notif-panel').addEventListener('click', () => {
+        notifPanel.style.display = 'none';
+    });
+
+    document.getElementById('close-friends-modal').addEventListener('click', () => {
+        friendsModal.style.display = 'none';
+    });
+
+    friendsModal.addEventListener('click', (e) => {
+        if (e.target === friendsModal) friendsModal.style.display = 'none';
+    });
+}
+
+// ==========================================
+// CARREGAMENTO DOS DADOS NO DASHBOARD (Leaderboard + Histórico Pessoal + Admin + Social)
 // ==========================================
 document.addEventListener("DOMContentLoaded", async () => {
     configurarBotaoAdmin('btn-toggle-admin');
+    inicializarSistemaSocial();
+    atualizarBadgesSociais();
 
     // 1. CARREGA O LEADERBOARD GLOBAL (Top 10 - Melhores Tempos)
     const tbodyLeaderboard = document.getElementById("leaderboard-tbody") || document.querySelector(".leaderboard-section .leaderboard-table tbody");

@@ -10,7 +10,17 @@
     <nav class="navbar">
         <div class="nav-brand">DEVES</div>
         <div class="nav-user">
-            Bem-vindo, <span id="display-username">Jogador</span>!
+            <div class="nav-actions">
+                <button type="button" class="nav-icon-btn" id="btn-notifications" title="Notificações">
+                    🔔
+                    <span class="nav-badge" id="notif-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends" title="Amigos">
+                    👥
+                    <span class="nav-badge nav-badge-gold" id="friends-badge" style="display: none;">0</span>
+                </button>
+            </div>
+            <span class="nav-greeting">Bem-vindo, <span id="display-username">Jogador</span> <span class="user-id-tag" id="display-userid"></span>!</span>
             <button type="button" class="btn-admin" id="btn-toggle-admin" style="display: none;">👑 Painel Admin (Usuários)</button>
             <a href="/login.html" class="btn-logout" id="btn-logout">Sair</a>
         </div>
