@@ -159,6 +159,28 @@ loadSprite("lich_ataque", "frontend/assets/sprites/lich-atacando-projetil.png", 
         "ataque": { from: 0, to: 3, speed: 8, loop: false }
     }
 });
+// Lich fase 2: corpo sem cabeça (parado e atacando) e a cabeça voadora
+loadSprite("lich_sem_cabeca", "frontend/assets/sprites/lich-sem-cabeca.png", {
+    sliceX: 5,
+    sliceY: 1,
+    anims: {
+        "walk": { from: 0, to: 4, speed: 5, loop: true }
+    }
+});
+loadSprite("lich_sem_cabeca_ataque", "frontend/assets/sprites/lich-sem-cabeca-atacando.png", {
+    sliceX: 3,   // o 2º quadro da arte original veio corrompido e ficou de fora
+    sliceY: 1,
+    anims: {
+        "ataque": { from: 0, to: 2, speed: 6, loop: false }
+    }
+});
+loadSprite("cabeca_lich", "frontend/assets/sprites/cabeca-lich.png", {
+    sliceX: 8,
+    sliceY: 1,
+    anims: {
+        "gira": { from: 0, to: 7, speed: 10, loop: true }
+    }
+});
 loadSprite("projetil-lich", "frontend/assets/sprites/projetil-lich.png", {
     sliceX: 3,
     sliceY: 1,

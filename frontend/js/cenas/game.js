@@ -3,7 +3,7 @@ import { criarEsqueleto } from "../entidades/esqueletos.js";
 import { criarLobo } from "../entidades/lobo.js";
 import { criarSpawnerCorvos } from "../entidades/corvos.js";
 import { criarGuardiao } from "../entidades/guardiao.js";
-import { criarLich, criarExplosaoVerde, criarExplosaoAzul } from "../entidades/lich.js";
+import { criarLich, criarExplosaoVerde, criarExplosaoAzul, FASE2 } from "../entidades/lich.js";
 import { LEVELS, LEVEL_PADRAO } from "../levels.js";
 import { carregarMapa } from "../mapa.js";
 import { BALANCEAMENTO } from "../balanceamento.js";
@@ -80,6 +80,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             player.paused = true;
             get("enemy").forEach(e => { e.paused = true; });
             get("boss").forEach(b => { b.paused = true; });
+            get("cabecaLich").forEach(c => { c.paused = true; });
             get("projetilLich").forEach(p => { 
                 p.paused = true; 
                 if (p.somLoop) p.somLoop.paused = true;
@@ -96,6 +97,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             player.paused = false;
             get("enemy").forEach(e => { e.paused = false; });
             get("boss").forEach(b => { b.paused = false; });
+            get("cabecaLich").forEach(c => { c.paused = false; });
             get("projetilLich").forEach(p => { 
                 p.paused = false; 
                 if (p.somLoop) p.somLoop.paused = false;
@@ -303,6 +305,11 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
     }
 
+    // Aviso fixo na HUD enquanto o tempo não conta
+    if (semRegistro) {
+        add([ text("MODO LIVRE: TEMPO NÃO REGISTRADO", { size: 14, font: FONTE_TEXTO }), pos(125, 76), color(255, 140, 40), fixed(), z(102) ]);
+    }
+
     // --- CHEAT DE TESTE: DIGITAR "godmod" ---
     // Deixa o personagem imortal e com o item Asas ativo com tempo infinito
     const hudGodmod = add([
@@ -397,6 +404,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         // limpa tudo o que ainda pode causar dano
         get("projetilLich").forEach(p => { if (p.somLoop) p.somLoop.paused = true; destroy(p); });
         get("raioLich").forEach(r => destroy(r));
+        get("cabecaLich").forEach(c => destroy(c));
         get("avisoRaio").forEach(a => destroy(a));
         get("ataqueInimigo").forEach(a => destroy(a));
 
@@ -655,6 +663,12 @@ export async function cenaJogo(data = { lives: 3 }) {
         causarDanoJogador(80, raio.pos.x);
     });
 
+    // Cabeça do Lich (fase 2): só machuca durante a investida
+    player.onCollideUpdate("cabecaLich", (cabeca) => {
+        if (!cabeca.investindo) return;
+        causarDanoJogador(FASE2.cabeca.dano, cabeca.pos.x);
+    });
+
     onCollide("ataqueJogador", "enemy", (ataque, enemy) => {
         if (enemy.isDead) return; 
         const dirEmpurrao = (enemy.pos.x > player.pos.x) ? 1 : -1;
@@ -736,6 +750,25 @@ export async function cenaJogo(data = { lives: 3 }) {
         bola.explodir();
     });
 
+    // Fase 2 do Lich: só a cabeça voadora leva dano (e tira a vida do Lich)
+    function danificarCabecaLich(cabeca, dano, empurrao, direcao) {
+        const corpo = cabeca.corpo;
+        if (!corpo || corpo.isDead || cabeca.imune > 0) return false;
+        cabeca.imune = 0.35;   // não leva dois golpes do mesmo ataque
+        processarDanoBoss(corpo, dano, empurrao, direcao, cabeca);
+        return true;
+    }
+    onCollide("ataqueJogador", "cabecaLich", (ataque, cabeca) => {
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 40, (cabeca.pos.x > player.pos.x) ? 1 : -1)) destroy(ataque);
+    });
+    onCollide("ataqueBaixoJogador", "cabecaLich", (ataque, cabeca) => {
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 40, (cabeca.pos.x > player.pos.x) ? 1 : -1)) destroy(ataque);
+    });
+    onCollide("bolaDeFogoJogador", "cabecaLich", (bola, cabeca) => {
+        if (bola.acabou) return;
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 25, bola.dir)) bola.explodir();
+    });
+
     // Espada e bola de fogo vs Guardião
     onCollide("ataqueJogador", "guardiao", (ataque, guardiao) => {
         if (guardiao.morto) return;
@@ -753,22 +786,32 @@ export async function cenaJogo(data = { lives: 3 }) {
         bola.explodir();
     });
 
-    function processarDanoBoss(boss, dano = BALANCEAMENTO.dano.espada, empurrao = 30, direcao = (boss.pos.x > player.pos.x) ? 1 : -1) {
+    // alvo = a cabeça voadora quando o golpe veio dela (fase 2). Na fase 2, bater no corpo só empurra: sem dano.
+    function processarDanoBoss(boss, dano = BALANCEAMENTO.dano.espada, empurrao = 30, direcao = (boss.pos.x > player.pos.x) ? 1 : -1, cabeca = null) {
         if (boss.isDead) return;
+
+        if (boss.fase === 2 && !cabeca) {
+            deslocarSemAtravessar(boss, direcao * empurrao, -10);
+            flutuar("0", boss.pos.x, boss.pos.y - 40, [170, 170, 170], 12, 0.3);
+            return;
+        }
 
         play("dano_lich", { volume: 0.9 });
 
+        const alvoVisual = cabeca || boss;
         let piscadas = 0;
         const intervaloFlash = loop(0.1, () => {
-            boss.opacity = boss.opacity === 1 ? 0.3 : 1;
+            if (!alvoVisual.exists()) { intervaloFlash.cancel(); return; }
+            alvoVisual.opacity = alvoVisual.opacity === 1 ? 0.3 : 1;
             piscadas++;
             if (piscadas >= 4) {
-                boss.opacity = 1;
+                alvoVisual.opacity = 1;
                 intervaloFlash.cancel();
             }
         });
 
-        deslocarSemAtravessar(boss, direcao * empurrao, -10);
+        if (cabeca) deslocarSemAtravessar(cabeca, direcao * empurrao, -10);
+        else deslocarSemAtravessar(boss, direcao * empurrao, -10);
 
         // Se for o primeiro golpe, revela a barra de vida no topo da tela!
         barraLich.mostrar();
@@ -779,7 +822,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         barraLich.definir(boss.hp / boss.maxHp);
 
         // Efeitinho de texto de dano
-        flutuar(`-${dano}`, boss.pos.x, boss.pos.y - 40, [255, 255, 0], 14, 0.4);
+        flutuar(`-${dano}`, alvoVisual.pos.x, alvoVisual.pos.y - 40, [255, 255, 0], 14, 0.4);
 
         // Se a vida chegar a zero, o Lich morre!
         if (boss.hp <= 0) {
@@ -789,6 +832,8 @@ export async function cenaJogo(data = { lives: 3 }) {
 
             play("morte_lich", { volume: 0.9 });
             criarExplosaoAzul(boss.pos);
+            if (cabeca) criarExplosaoVerde(cabeca.pos);
+            get("cabecaLich").forEach(c => destroy(c));
             destroy(boss);
 
             // Esconde a barra de vida após derrotá-lo
