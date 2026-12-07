@@ -22,6 +22,34 @@ function defineScoreModel(orm) {
             type: DataTypes.INTEGER,
             allowNull: false,
         },
+        fase: {
+            type: DataTypes.STRING(50),
+            allowNull: true,
+        },
+        mortes: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            defaultValue: 0,
+        },
+        inimigos_eliminados: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            defaultValue: 0,
+        },
+        progresso_percentual: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            defaultValue: 0,
+        },
+        progresso_fase: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            defaultValue: 0,
+        },
+        parte_concluida: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+        },
         criado_em: {
             type: DataTypes.TIMESTAMP,
             defaultValue: 'NOW',

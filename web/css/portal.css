@@ -611,3 +611,321 @@ h1, h2, h3, .nav-brand {
     font-weight: 600;
     text-shadow: 0 0 5px rgba(194, 163, 83, 0.4);
 }
+
+/* =========================================
+   Resumo Separado de Resultados (Zerou / Fase / Morte / Game Over)
+   ========================================= */
+.stats-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.stat-card {
+    background: rgba(22, 21, 19, 0.9);
+    border: 1px solid #332b1a;
+    border-top: 3px solid var(--gold);
+    border-radius: 5px;
+    padding: 1rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.stat-value {
+    font-family: 'Cinzel', serif;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.1;
+    margin-bottom: 0.3rem;
+}
+
+.stat-label {
+    font-size: 0.95rem;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.stat-zerou { border-top-color: #4CAF50; }
+.stat-zerou .stat-value { color: #81c784; }
+
+.stat-fase { border-top-color: #4FC3F7; }
+.stat-fase .stat-value { color: #4FC3F7; }
+
+.stat-morte { border-top-color: #FFA726; }
+.stat-morte .stat-value { color: #ffb74d; }
+
+.stat-gameover { border-top-color: #F44336; }
+.stat-gameover .stat-value { color: #ef5350; }
+
+/* =========================================
+   Sala de Troféus e Ícones Prata / Ouro
+   ========================================= */
+.trophies-section {
+    margin-bottom: 3.5rem;
+}
+
+.trophies-header-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid rgba(194, 163, 83, 0.3);
+    padding-bottom: 0.9rem;
+    margin-bottom: 0.75rem;
+}
+
+.trophies-header-row h2 {
+    margin: 0;
+    font-size: 1.8rem;
+}
+
+.trophies-progress-pill {
+    font-family: 'Cinzel', serif;
+    font-size: 0.9rem;
+    color: var(--gold-light);
+    background: rgba(194, 163, 83, 0.14);
+    border: 1px solid rgba(194, 163, 83, 0.45);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+}
+
+.trophies-subtitle {
+    color: var(--text-muted);
+    font-style: italic;
+    margin-bottom: 1.4rem;
+}
+
+.trophies-tier-block {
+    margin-bottom: 1.8rem;
+}
+
+.tier-heading {
+    font-size: 1.15rem;
+    margin-bottom: 0.85rem;
+    letter-spacing: 1px;
+}
+
+.tier-heading-silver { color: #cfd8e3; }
+.tier-heading-gold { color: #ffd700; }
+
+.trophies-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 1rem;
+}
+
+.trophy-card {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.95rem 1rem;
+    border-radius: 6px;
+    background: rgba(18, 17, 15, 0.9);
+    border: 1px solid #2e2618;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.trophy-icon-wrap {
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid #352d1f;
+}
+
+.trophy-icon-svg {
+    width: 34px;
+    height: 34px;
+    transition: opacity 0.25s ease, filter 0.25s ease;
+}
+
+/* Troféu não conquistado: aparece transparente */
+.trophy-card.trophy-locked {
+    border-color: rgba(140, 133, 119, 0.25);
+}
+
+.trophy-card.trophy-locked .trophy-icon-wrap {
+    background: rgba(0, 0, 0, 0.35);
+    border-color: rgba(140, 133, 119, 0.25);
+}
+
+.trophy-card.trophy-locked .trophy-icon-svg {
+    opacity: 0.22;
+    filter: grayscale(100%);
+}
+
+.trophy-card.trophy-locked .trophy-title {
+    color: var(--text-muted);
+}
+
+/* Troféu conquistado: Nível Prata */
+.trophy-card.trophy-unlocked.trophy-silver {
+    border-color: #b8c4d4;
+    background: linear-gradient(135deg, rgba(184, 196, 212, 0.14), rgba(18, 17, 15, 0.95));
+    box-shadow: 0 0 16px rgba(184, 196, 212, 0.18);
+}
+
+.trophy-card.trophy-unlocked.trophy-silver .trophy-icon-wrap {
+    border-color: #cfd8e3;
+    background: radial-gradient(circle, rgba(220, 227, 236, 0.2), rgba(0, 0, 0, 0.7));
+}
+
+.trophy-card.trophy-unlocked.trophy-silver .trophy-title {
+    color: #e6edf5;
+}
+
+/* Troféu conquistado: Nível Ouro */
+.trophy-card.trophy-unlocked.trophy-gold {
+    border-color: #ffd700;
+    background: linear-gradient(135deg, rgba(255, 215, 0, 0.16), rgba(18, 17, 15, 0.95));
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.24);
+}
+
+.trophy-card.trophy-unlocked.trophy-gold .trophy-icon-wrap {
+    border-color: #ffd700;
+    background: radial-gradient(circle, rgba(255, 215, 0, 0.26), rgba(0, 0, 0, 0.7));
+}
+
+.trophy-card.trophy-unlocked.trophy-gold .trophy-title {
+    color: #ffe066;
+}
+
+.trophy-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    text-align: left;
+}
+
+.trophy-title {
+    font-family: 'Cinzel', serif;
+    font-size: 0.98rem;
+    font-weight: 700;
+}
+
+.trophy-desc {
+    font-size: 0.92rem;
+    color: var(--text-main);
+    line-height: 1.3;
+}
+
+.trophy-status {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    margin-top: 0.15rem;
+}
+
+.trophy-card.trophy-unlocked.trophy-silver .trophy-status { color: #cfd8e3; font-weight: 600; }
+.trophy-card.trophy-unlocked.trophy-gold .trophy-status { color: #ffd700; font-weight: 600; }
+
+/* Troféu Mais Raro (Top 1 Global) */
+.tier-heading-rare { color: #d8b4fe; }
+
+.trophy-card.trophy-unlocked.trophy-rare {
+    border-color: #c084fc;
+    background: linear-gradient(135deg, rgba(192, 132, 252, 0.2), rgba(56, 189, 248, 0.08), rgba(18, 17, 15, 0.96));
+    box-shadow: 0 0 22px rgba(192, 132, 252, 0.32);
+}
+
+.trophy-card.trophy-unlocked.trophy-rare .trophy-icon-wrap {
+    border-color: #c084fc;
+    background: radial-gradient(circle, rgba(192, 132, 252, 0.35), rgba(0, 0, 0, 0.75));
+}
+
+.trophy-card.trophy-unlocked.trophy-rare .trophy-title { color: #e9d5ff; }
+.trophy-card.trophy-unlocked.trophy-rare .trophy-status { color: #c084fc; font-weight: 600; }
+
+/* Card e Barras de Progresso (%) */
+.stat-progresso { border-top-color: #38bdf8; }
+.stat-progresso .stat-value { color: #7dd3fc; }
+
+.progress-cell {
+    min-width: 115px;
+}
+
+.progress-bar-wrap {
+    width: 100%;
+    height: 10px;
+    background: rgba(0, 0, 0, 0.65);
+    border: 1px solid #3a3020;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 0.25rem;
+}
+
+.progress-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #c2a353, #38bdf8);
+    transition: width 0.3s ease;
+}
+
+.progress-bar-fill.is-complete {
+    background: linear-gradient(90deg, #4CAF50, #ffd700);
+}
+
+.progress-label {
+    font-size: 0.85rem;
+    color: var(--gold-light);
+    font-weight: 600;
+}
+
+.best-run-banner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    background: linear-gradient(135deg, rgba(194, 163, 83, 0.14), rgba(18, 17, 15, 0.96));
+    border: 1px solid var(--gold);
+    border-radius: 6px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.best-run-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.best-run-tag {
+    font-family: 'Cinzel', serif;
+    font-size: 0.85rem;
+    color: var(--gold);
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+}
+
+.best-run-title {
+    font-size: 1.15rem;
+    color: var(--gold-light);
+}
+
+.best-run-detail {
+    font-size: 0.98rem;
+    color: var(--text-main);
+}
+
+.best-run-metrics {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+}
+
+.best-run-time {
+    font-family: 'Cinzel', serif;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: #64ffda;
+}

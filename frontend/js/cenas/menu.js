@@ -57,8 +57,22 @@ export function cenaMenu() {
         }
     });
 
+<<<<<<< HEAD
     // ENTER começa pela primeira fase. Para escolher a fase, digite o código "ABACABB" (ver abaixo).
     const comecar = () => { if (!seletorAberto) go("game", { lives: 3, level: LEVEL_PADRAO }); };
+=======
+    // A fase é sempre a primeira: não há seleção de level
+    const comecar = () => go("game", {
+        lives: 3,
+        level: LEVEL_PADRAO,
+        tempo: 0,
+        mortes: 0,
+        inimigosEliminados: 0,
+        conquistasRun: [],
+        maiorProgressoRun: 0,
+        guardiaoDerrotado: false,
+    });
+>>>>>>> origin/branch-mailson
     onKeyPress("enter", comecar);
     onKeyPress("space", comecar);
 
@@ -124,21 +138,56 @@ export function cenaMorte(data) {
     brasas(16, [200, 40, 30]);
 
     const cx = center().x;
-    rotulo("VOCÊ MORREU", { x: cx, y: center().y - 60, tam: 80, cor: CORES.sangue, fonte: FONTE_TITULO, sombraPx: 5 });
-    filete(cx, center().y - 5, 380, CORES.sangue);
-    rotulo(`Vidas restantes: ${data.lives}`, { x: cx, y: center().y + 35, tam: 30, cor: CORES.pergaminho });
+    rotulo("VOCÊ MORREU", { x: cx, y: center().y - 110, tam: 76, cor: CORES.sangue, fonte: FONTE_TITULO, sombraPx: 5 });
+    filete(cx, center().y - 55, 380, CORES.sangue);
+    rotulo(`Vidas restantes: ${data.lives}`, { x: cx, y: center().y - 15, tam: 28, cor: CORES.pergaminho });
+    if (data.parteConcluida || data.faseLabel) {
+        rotulo(`Onde parou: ${data.parteConcluida || data.faseLabel}`, { x: cx, y: center().y + 22, tam: 20, cor: CORES.pergaminho });
+    }
+    if (data.progressoFase !== undefined) {
+        rotulo(`Progresso da Fase: ${data.progressoFase}%  |  Progresso do Jogo: ${data.progressoJogo ?? 0}%`, { x: cx, y: center().y + 58, tam: 22, cor: [100, 255, 218] });
+    }
     if (data.tempo !== undefined) {
+<<<<<<< HEAD
         rotulo(data.semRegistro ? `Modo livre: tempo não registrado (${formatarTempo(data.tempo)})` : `Tempo registrado: ${formatarTempo(data.tempo)}`, { x: cx, y: center().y + 75, tam: 24, cor: CORES.ouro });
+=======
+        rotulo(`Tempo registrado: ${formatarTempo(data.tempo)}`, { x: cx, y: center().y + 94, tam: 22, cor: CORES.ouro });
+>>>>>>> origin/branch-mailson
     }
     if (data.lives > 0) {
-        const t = rotulo("Levante-se, mago...", { x: cx, y: center().y + 120, tam: 22, cor: CORES.cinza });
+        const t = rotulo("Levante-se, mago...", { x: cx, y: center().y + 138, tam: 22, cor: CORES.cinza });
         piscar(t, 0.3, 1, 2);
     }
 
+<<<<<<< HEAD
     wait(2, () => {
         // Volta para a MESMA fase em que o jogador morreu
         if (data.lives > 0) go("game", { lives: data.lives, level: data.level, tempo: data.tempo, semRegistro: data.semRegistro });
         else go("gameover", { tempo: data.tempo, semRegistro: data.semRegistro });
+=======
+    wait(2.8, () => {
+        // Volta para a MESMA fase em que o jogador morreu (preservando mortes e progresso da run)
+        if (data.lives > 0) {
+            go("game", {
+                lives: data.lives,
+                level: data.level,
+                tempo: data.tempo,
+                mortes: data.mortes ?? 1,
+                inimigosEliminados: data.inimigosEliminados ?? 0,
+                conquistasRun: data.conquistasRun ?? [],
+                maiorProgressoRun: data.maiorProgressoRun ?? 0,
+                guardiaoDerrotado: data.guardiaoDerrotado ?? false,
+            });
+        } else {
+            go("gameover", {
+                tempo: data.tempo,
+                progressoFase: data.progressoFase,
+                progressoJogo: data.progressoJogo,
+                faseLabel: data.faseLabel,
+                parteConcluida: data.parteConcluida,
+            });
+        }
+>>>>>>> origin/branch-mailson
     });
 }
 
@@ -174,14 +223,24 @@ export function cenaGameOver(data = {}) {
     brasas(14, [160, 30, 30]);
 
     const cx = center().x;
-    rotulo("GAME OVER", { x: cx, y: center().y - 80, tam: 96, cor: [170, 20, 20], fonte: FONTE_TITULO, sombraPx: 6 });
-    filete(cx, center().y - 15, 420, CORES.sangue);
-    rotulo("A escuridão venceu desta vez...", { x: cx, y: center().y + 30, tam: 26, cor: CORES.pergaminho });
+    rotulo("GAME OVER", { x: cx, y: center().y - 115, tam: 92, cor: [170, 20, 20], fonte: FONTE_TITULO, sombraPx: 6 });
+    filete(cx, center().y - 50, 420, CORES.sangue);
+    rotulo("A escuridão venceu desta vez...", { x: cx, y: center().y - 10, tam: 24, cor: CORES.pergaminho });
+    if (data.parteConcluida || data.faseLabel) {
+        rotulo(`Onde parou: ${data.parteConcluida || data.faseLabel}`, { x: cx, y: center().y + 28, tam: 20, cor: CORES.pergaminho });
+    }
+    if (data.progressoFase !== undefined) {
+        rotulo(`Progresso da Fase: ${data.progressoFase}%  |  Total do Jogo: ${data.progressoJogo ?? 0}%`, { x: cx, y: center().y + 64, tam: 22, cor: [100, 255, 218] });
+    }
     if (data.tempo !== undefined) {
+<<<<<<< HEAD
         rotulo(data.semRegistro ? `Modo livre: tempo não registrado (${formatarTempo(data.tempo)})` : `Tempo registrado: ${formatarTempo(data.tempo)}`, { x: cx, y: center().y + 75, tam: 24, cor: CORES.ouro });
+=======
+        rotulo(`Tempo registrado: ${formatarTempo(data.tempo)}`, { x: cx, y: center().y + 100, tam: 22, cor: CORES.ouro });
+>>>>>>> origin/branch-mailson
     }
 
-    const dica = rotulo("Pressione ENTER para voltar ao menu", { x: cx, y: center().y + 130, tam: 22, cor: CORES.cinza });
+    const dica = rotulo("Pressione ENTER para voltar ao menu", { x: cx, y: center().y + 150, tam: 22, cor: CORES.cinza });
     piscar(dica, 0.3, 1, 4);
 
     onKeyPress("enter", () => go("menu"));
