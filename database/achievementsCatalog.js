@@ -48,7 +48,7 @@ const ACHIEVEMENTS_CATALOG = [
     {
         key: 'ouro_100_inimigos',
         title: 'Exterminador Lendário',
-        description: 'Eliminar 100 inimigos em uma partida (sem dar Game Over).',
+        description: 'Eliminar 40 inimigos em uma partida (sem dar Game Over).',
         tier: 'OURO',
         requireZeroDeaths: false,
     },
@@ -56,6 +56,13 @@ const ACHIEVEMENTS_CATALOG = [
         key: 'ouro_fase1_1min',
         title: 'Relâmpago da Floresta',
         description: 'Zerar a primeira fase em menos de 1 minuto (sem dar Game Over).',
+        tier: 'OURO',
+        requireZeroDeaths: false,
+    },
+    {
+        key: 'ouro_zerar_3min',
+        title: 'Mago Relâmpago',
+        description: 'Zerar o jogo inteiro em menos de 3 minutos (sem dar Game Over).',
         tier: 'OURO',
         requireZeroDeaths: false,
     },

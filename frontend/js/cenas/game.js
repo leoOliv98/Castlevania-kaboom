@@ -19,15 +19,14 @@ export async function cenaJogo(data = { lives: 3 }) {
     const level = LEVELS[idLevel];
     if (!level) throw new Error(`Level "${idLevel}" não existe em levels.js`);
 
-<<<<<<< HEAD
     // Modo livre: fase escolhida pelo código do menu ("ABACABB"). O tempo NÃO é enviado ao servidor,
     // então não entra nos melhores tempos nem no histórico de partidas. Vale até voltar ao menu.
-    const semRegistro = data.semRegistro === true;
+    const modoLivre = data.semRegistro === true;
+    // O godmod (digitar "godmod") também suspende todo o registro: tempo, estatísticas, troféus e progresso.
+    // É uma função porque o godmod pode ser ligado no meio da fase.
+    const semRegistroAtivo = () => modoLivre || window.godmodAtivo === true;
 
-    // --- CRONÔMETRO DA FASE E CONTROLE DE ESTADO ---
-=======
     // --- CRONÔMETRO DA FASE, CONQUISTAS, PROGRESSO E CONTROLE DE ESTADO ---
->>>>>>> origin/branch-mailson
     let tempoDecorridoSegundos = data.tempo ?? 0;
     let mortesNaPartida = data.mortes ?? 0;
     let inimigosEliminados = data.inimigosEliminados ?? 0;
@@ -49,6 +48,7 @@ export async function cenaJogo(data = { lives: 3 }) {
     }
 
     async function desbloquearConquista(achievementKey, titulo, nivel, { requireZeroDeaths = false } = {}) {
+        if (semRegistroAtivo()) return;   // modo livre ou godmod: nada é registrado, nem troféus
         if (requireZeroDeaths && mortesNaPartida > 0) return;
         if (conquistasDesbloqueadasNestaRun.has(achievementKey)) return;
         conquistasDesbloqueadasNestaRun.add(achievementKey);
@@ -82,7 +82,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         if (inimigosEliminados >= 20) {
             desbloquearConquista("prata_20_inimigos", "Caçador das Sombras", "PRATA");
         }
-        if (inimigosEliminados >= 100) {
+        if (inimigosEliminados >= 40) {
             desbloquearConquista("ouro_100_inimigos", "Exterminador Lendário", "OURO");
         }
     }
@@ -370,14 +370,14 @@ export async function cenaJogo(data = { lives: 3 }) {
     }
 
     // Aviso fixo na HUD enquanto o tempo não conta
-    if (semRegistro) {
-        add([ text("MODO LIVRE: TEMPO NÃO REGISTRADO", { size: 14, font: FONTE_TEXTO }), pos(125, 76), color(255, 140, 40), fixed(), z(102) ]);
+    if (modoLivre) {
+        add([ text("MODO LIVRE: TEMPO NÃO REGISTRADO", { size: 14, font: FONTE_TEXTO }), pos(25, 132), color(255, 140, 40), fixed(), z(102) ]);
     }
 
     // --- CHEAT DE TESTE: DIGITAR "godmod" ---
     // Deixa o personagem imortal e com o item Asas ativo com tempo infinito
     const hudGodmod = add([
-        text("GODMOD ATIVO", { size: 14, font: FONTE_TEXTO }),
+        text("GODMOD ATIVO - SEM REGISTRO", { size: 14, font: FONTE_TEXTO }),
         pos(25, 110),
         color(255, 215, 0),
         fixed(),
@@ -399,6 +399,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
         player.ativarVoo(Infinity);
         avisoCentral("GODMOD ATIVADO!", CORES.ouro, 36, center().y - 160, 2);
+        avisoCentral("TEMPO E ESTATÍSTICAS NÃO SERÃO REGISTRADOS", [255, 140, 40], 20, center().y - 120, 3);
     }
 
     if (window.godmodAtivo) {
@@ -540,7 +541,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         hudTempo.text = `TEMPO: ${formatarTempo(tempoTotal)}`;
         const { faseLabel, progressoFase, progressoPercentual, parteConcluida } = calcularProgressoAtual(statusEvento);
 
-        if (semRegistro) return tempoTotal;   // modo livre: nada é enviado ao servidor
+        if (semRegistroAtivo()) return tempoTotal;   // modo livre ou godmod: nada é enviado ao servidor
 
         const dadosPartida = {
             status: statusEvento,
@@ -587,6 +588,9 @@ export async function cenaJogo(data = { lives: 3 }) {
         registrarEventoPartida("ZEROU", { encerrarCena: true });
 
         desbloquearConquista("prata_zerar_jogo", "Mago Vitorioso", "PRATA");
+        if (tempoDecorridoSegundos < 180) {
+            desbloquearConquista("ouro_zerar_3min", "Mago Relâmpago", "OURO");
+        }
         if (mortesNaPartida === 0) {
             desbloquearConquista("ouro_zerar_sem_morrer", "Imortal de DEVES", "OURO", { requireZeroDeaths: true });
         }
@@ -614,7 +618,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         wait(passo * inimigos.length + 2, () => {
             musicaFase.paused = true;
-            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal, semRegistro });
+            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal, semRegistro: semRegistroAtivo() });
         });
     }
 
@@ -640,9 +644,6 @@ export async function cenaJogo(data = { lives: 3 }) {
         });
 
         play("som_morte_jogador", { volume: 0.8 });
-<<<<<<< HEAD
-        go("death", { lives: currentLives - 1, level: idLevel, tempo: tempoFinal, semRegistro });
-=======
         go("death", {
             lives: vidasRestantes,
             level: idLevel,
@@ -656,8 +657,8 @@ export async function cenaJogo(data = { lives: 3 }) {
             progressoJogo: progressoMorte.progressoPercentual,
             faseLabel: progressoMorte.faseLabel,
             parteConcluida: progressoMorte.parteConcluida,
+            semRegistro: semRegistroAtivo(),
         });
->>>>>>> origin/branch-mailson
     }
 
     function causarDanoJogador(quantidadeDano, posInimigoX) {
@@ -756,10 +757,6 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
 
         wait(2, () => {
-<<<<<<< HEAD
-            if (level.proximoLevel) go("game", { lives: currentLives, level: level.proximoLevel, tempo: tempoDecorridoSegundos, semRegistro });
-            else go("menu");
-=======
             if (level.proximoLevel) {
                 go("game", {
                     lives: currentLives,
@@ -770,11 +767,11 @@ export async function cenaJogo(data = { lives: 3 }) {
                     conquistasRun: Array.from(conquistasDesbloqueadasNestaRun),
                     maiorProgressoRun: 40,
                     guardiaoDerrotado,
+                    semRegistro: semRegistroAtivo(),
                 });
             } else {
                 go("menu");
             }
->>>>>>> origin/branch-mailson
         });
     });
 
@@ -1093,7 +1090,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
             // Mensagem de vitória do chefe + tempo registrado centralizados na tela do jogador
             avisoCentral("CHEFE DERROTADO!", [120, 255, 120], 40, center().y - 200, 3);
-            avisoCentral(semRegistro ? `MODO LIVRE: TEMPO NÃO REGISTRADO (${formatarTempo(tempoFinal)})` : `TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
+            avisoCentral(semRegistroAtivo() ? `MODO LIVRE: TEMPO NÃO REGISTRADO (${formatarTempo(tempoFinal)})` : `TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
 
             // Nos levels em que o Lich é o chefe final (levels.js: fimAoDerrotarLich) o jogo termina aqui
             if (level.fimAoDerrotarLich) {
