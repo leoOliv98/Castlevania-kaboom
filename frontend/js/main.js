@@ -3,6 +3,27 @@ import { cenaMenu, cenaMorte, cenaGameOver, cenaVitoria } from "./cenas/menu.js"
 import { cenaJogo } from "./cenas/game.js";
 import { carregarFontes } from "./ui.js";
 
+// ===== TRAVA DE TEMPO POR QUADRO =====
+// O Kaboom usa o tempo REAL entre dois quadros como "dt" da física, sem limite. Quando o navegador
+// engasga (montar o mapa grande ao iniciar a fase, decodificar áudio, coletor de lixo, outro programa
+// pesado como o Docker usando a máquina), o quadro seguinte chega com dt de 0,3 s, 1 s ou mais: tudo cai
+// centenas de pixels num único passo, atravessa o chão e os inimigos vão junto.
+// Aqui o relógio entregue ao Kaboom nunca avança mais que DT_MAXIMO por quadro: num engasgo o jogo só
+// fica em câmera lenta por um instante, em vez de atravessar o chão. (Nada disso depende do servidor:
+// o laço do jogo roda inteiro no navegador.)
+const DT_MAXIMO_MS = 1000 / 40;
+(() => {
+    const rafOriginal = window.requestAnimationFrame.bind(window);
+    let ultimoReal = null;
+    let relogio = 0;
+    window.requestAnimationFrame = (cb) => rafOriginal((t) => {
+        if (ultimoReal === null) relogio += 1000 / 60;                          // primeiro quadro: passo normal
+        else relogio += Math.min(Math.max(t - ultimoReal, 0), DT_MAXIMO_MS);    // nunca mais que DT_MAXIMO_MS
+        ultimoReal = t;
+        cb(relogio);
+    });
+})();
+
 kaboom({
     background: [20, 20, 30],
     width: 1280, 
@@ -21,14 +42,15 @@ loadSprite("background_fase1", "frontend/assets/sprites/fundo-floresta.png");
 loadSprite("background_fase2", "frontend/assets/sprites/fundo-caverna.png");
 
 loadSprite("player", "frontend/assets/sprites/Personagem-Principal-andando.png", {
-    sliceX: 6,
+    sliceX: 5,
     sliceY: 1,
     anims: {
         "idle": { from: 0, to: 0 }, 
-        "walk": { from: 0, to: 5, speed: 12, loop: true }
+        "walk": { from: 0, to: 4, speed: 12, loop: true }
     }
 });
 
+// 5 quadros de 360x191 px. O arco de energia aparece nos quadros 2 e 3 (veja "golpeEspada" em balanceamento.js).
 loadSprite("player_ataque", "frontend/assets/sprites/Personagem-Principal-atacando.png", {
     sliceX: 5, // MUDE AQUI: Coloque o número exato de quadros da animação de ataque
     sliceY: 1,
@@ -48,6 +70,23 @@ loadSprite("player_voando", "frontend/assets/sprites/mago-voando.png", {
     sliceY: 1,
     anims: {
         voar: { from: 0, to: 6, loop: true, speed: 12 }, 
+    },
+});
+
+// Animação de pulo: 7 quadros de 240x330 px (a linha de chão fica 55 px acima da borda de baixo,
+// como no sprite de andar, para a hitbox continuar alinhada). O código escolhe o quadro pela
+// velocidade vertical (ver "ANIMAÇÃO DE PULO" em entidades/jogador.js).
+//   0 = impulso (agachado) | 1, 2 = subindo | 3 = topo do pulo | 4 = caindo | 5, 6 = pouso
+loadSprite("player_pulo", "frontend/assets/sprites/mago-pulando.png", {
+    sliceX: 7,
+    sliceY: 1,
+    anims: {
+        f0: { from: 0, to: 0 },
+        f1: { from: 1, to: 1 },
+        f2: { from: 2, to: 2 },
+        f3: { from: 3, to: 3 },
+        f4: { from: 4, to: 4 },
+        pouso: { from: 5, to: 6, speed: 14, loop: false },
     },
 });
 
@@ -75,6 +114,16 @@ loadSprite("lobo_correndo", "frontend/assets/sprites/lobo-correndo.png", {
         // A animação continua indo do quadro 0 ao 7. 
         // O Kaboom lê da esquerda para direita, de cima para baixo automaticamente.
         "walk": { from: 0, to: 7, speed: 12, loop: true } 
+    }
+});
+
+// Lobo esperando (usado quando uma parede impede o caminho até o jogador): 8 quadros de 202x159 px,
+// com as patas na linha de baixo da célula (como o sprite de correr, o lobo "pisa" na borda inferior).
+loadSprite("lobo_parado", "frontend/assets/sprites/lobo-parado.png", {
+    sliceX: 8,
+    sliceY: 1,
+    anims: {
+        "idle": { from: 0, to: 7, speed: 7, loop: true }
     }
 });
 
@@ -108,6 +157,28 @@ loadSprite("lich_ataque", "frontend/assets/sprites/lich-atacando-projetil.png", 
     sliceY: 1,
     anims: {
         "ataque": { from: 0, to: 3, speed: 8, loop: false }
+    }
+});
+// Lich fase 2: corpo sem cabeça (parado e atacando) e a cabeça voadora
+loadSprite("lich_sem_cabeca", "frontend/assets/sprites/lich-sem-cabeca.png", {
+    sliceX: 5,
+    sliceY: 1,
+    anims: {
+        "walk": { from: 0, to: 4, speed: 5, loop: true }
+    }
+});
+loadSprite("lich_sem_cabeca_ataque", "frontend/assets/sprites/lich-sem-cabeca-atacando.png", {
+    sliceX: 3,   // o 2º quadro da arte original veio corrompido e ficou de fora
+    sliceY: 1,
+    anims: {
+        "ataque": { from: 0, to: 2, speed: 6, loop: false }
+    }
+});
+loadSprite("cabeca_lich", "frontend/assets/sprites/cabeca-lich.png", {
+    sliceX: 8,
+    sliceY: 1,
+    anims: {
+        "gira": { from: 0, to: 7, speed: 10, loop: true }
     }
 });
 loadSprite("projetil-lich", "frontend/assets/sprites/projetil-lich.png", {

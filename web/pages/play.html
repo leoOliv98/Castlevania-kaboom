@@ -6,13 +6,41 @@
     <title>DEVES - Área de Jogo</title>
     <link rel="stylesheet" href="/css/portal.css">
     <link rel="stylesheet" href="/css/game-container.css">
+    <meta name="theme-color" content="#0a0a0c">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" href="/icons/favicon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="DEVES">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="/js/pwa.js" defer></script>
 </head>
 <body>
     <!-- Barra Superior do DEVES (com verificação de usuário) -->
     <nav class="navbar">
         <div class="nav-brand">DEVES - Área de Jogo</div>
         <div class="nav-user">
-            Guerreiro(a): <span id="display-username">Aventureiro</span>
+            <div class="nav-actions">
+                <button type="button" class="nav-icon-btn" id="btn-notifications" title="Notificações">
+                    🔔
+                    <span class="nav-badge" id="notif-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends" title="Amigos">
+                    👥
+                    <span class="nav-badge nav-badge-gold" id="friends-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends-ranking" title="Melhores Tempos dos Amigos">
+                    ⏱️
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-trophies" title="Troféus e Conquistas">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/>
+                    </svg>
+                    <span class="nav-badge nav-badge-gold" id="trophies-badge" style="display: none;">0</span>
+                </button>
+            </div>
+            <span class="nav-greeting">Guerreiro(a): <span id="display-username">Aventureiro</span> <span class="user-id-tag" id="display-userid"></span></span>
             <a href="/dashboard.html" class="btn-logout">Voltar ao Painel</a>
         </div>
     </nav>

@@ -3,11 +3,12 @@ import { criarEsqueleto } from "../entidades/esqueletos.js";
 import { criarLobo } from "../entidades/lobo.js";
 import { criarSpawnerCorvos } from "../entidades/corvos.js";
 import { criarGuardiao } from "../entidades/guardiao.js";
-import { criarLich, criarExplosaoVerde, criarExplosaoAzul } from "../entidades/lich.js";
+import { criarLich, criarExplosaoVerde, criarExplosaoAzul, FASE2 } from "../entidades/lich.js";
 import { LEVELS, LEVEL_PADRAO } from "../levels.js";
 import { carregarMapa } from "../mapa.js";
 import { BALANCEAMENTO } from "../balanceamento.js";
 import { ITENS } from "../itens.js";
+import { deslocarSemAtravessar } from "../fisica.js";
 import { flutuar, rotulo, avisoCentral, criarBarraChefe, CORES, FONTE_TITULO, FONTE_TEXTO } from "../ui.js";
 
 export async function cenaJogo(data = { lives: 3 }) {
@@ -18,8 +19,25 @@ export async function cenaJogo(data = { lives: 3 }) {
     const level = LEVELS[idLevel];
     if (!level) throw new Error(`Level "${idLevel}" não existe em levels.js`);
 
-    // --- CRONÔMETRO DA FASE E CONTROLE DE ESTADO ---
+    // Modo livre: fase escolhida pelo código do menu ("ABACABB"). O tempo NÃO é enviado ao servidor,
+    // então não entra nos melhores tempos nem no histórico de partidas. Vale até voltar ao menu.
+    const modoLivre = data.semRegistro === true;
+    // O godmod (digitar "godmod") também suspende todo o registro: tempo, estatísticas, troféus e progresso.
+    // É uma função porque o godmod pode ser ligado no meio da fase.
+    const semRegistroAtivo = () => modoLivre || window.godmodAtivo === true;
+
+    // --- CRONÔMETRO DA FASE, CONQUISTAS, PROGRESSO E CONTROLE DE ESTADO ---
     let tempoDecorridoSegundos = data.tempo ?? 0;
+    let mortesNaPartida = data.mortes ?? 0;
+    let inimigosEliminados = data.inimigosEliminados ?? 0;
+    let maiorProgressoRun = data.maiorProgressoRun ?? (idLevel === "level-2" ? 40 : 0);
+    let guardiaoDerrotado = data.guardiaoDerrotado ?? false;
+    let guardiaoFase2 = false;
+    let guardiaoDanoFrac = 0;
+    let guardiaoEncontrado = false;
+    let maiorXAlcancado = 0;
+    let maiorDanoLichFrac = 0;
+    const conquistasDesbloqueadasNestaRun = new Set(data.conquistasRun || []);
     let jogoEncerrado = false;
     let faseConcluida = false;
 
@@ -27,6 +45,46 @@ export async function cenaJogo(data = { lives: 3 }) {
         const min = Math.floor(totalSegundos / 60);
         const seg = Math.floor(totalSegundos % 60);
         return `${String(min).padStart(2, "0")}:${String(seg).padStart(2, "0")}`;
+    }
+
+    async function desbloquearConquista(achievementKey, titulo, nivel, { requireZeroDeaths = false } = {}) {
+        if (semRegistroAtivo()) return;   // modo livre ou godmod: nada é registrado, nem troféus
+        if (requireZeroDeaths && mortesNaPartida > 0) return;
+        if (conquistasDesbloqueadasNestaRun.has(achievementKey)) return;
+        conquistasDesbloqueadasNestaRun.add(achievementKey);
+
+        try {
+            const resp = await fetch('/api/achievements/unlock', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-session-token': localStorage.getItem('sessionToken') || ''
+                },
+                body: JSON.stringify({ achievementKey, mortesNaPartida, gameOver: false })
+            });
+            const res = await resp.json().catch(() => ({}));
+            if (resp.ok && res.newlyUnlocked) {
+                const corTrofeu = nivel === 'RARA'
+                    ? [190, 140, 255]
+                    : (nivel === 'OURO' ? CORES.ouro : [216, 222, 233]);
+                avisoCentral(`TROFÉU ${nivel}: ${titulo}!`, corTrofeu, 26, center().y - 230, 3.2);
+                if (typeof window.atualizarTrofeusUI === "function") {
+                    window.atualizarTrofeusUI();
+                }
+            }
+        } catch (error) {
+            console.error("Erro ao desbloquear conquista:", error);
+        }
+    }
+
+    function registrarInimigoEliminado() {
+        inimigosEliminados += 1;
+        if (inimigosEliminados >= 20) {
+            desbloquearConquista("prata_20_inimigos", "Caçador das Sombras", "PRATA");
+        }
+        if (inimigosEliminados >= 40) {
+            desbloquearConquista("ouro_100_inimigos", "Exterminador Lendário", "OURO");
+        }
     }
 
     // --- REINICIA O INVENTÁRIO AO ENTRAR NA FASE/RESSUSCITAR ---
@@ -75,6 +133,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             player.paused = true;
             get("enemy").forEach(e => { e.paused = true; });
             get("boss").forEach(b => { b.paused = true; });
+            get("cabecaLich").forEach(c => { c.paused = true; });
             get("projetilLich").forEach(p => { 
                 p.paused = true; 
                 if (p.somLoop) p.somLoop.paused = true;
@@ -91,6 +150,7 @@ export async function cenaJogo(data = { lives: 3 }) {
             player.paused = false;
             get("enemy").forEach(e => { e.paused = false; });
             get("boss").forEach(b => { b.paused = false; });
+            get("cabecaLich").forEach(c => { c.paused = false; });
             get("projetilLich").forEach(p => { 
                 p.paused = false; 
                 if (p.somLoop) p.somLoop.paused = false;
@@ -167,6 +227,7 @@ export async function cenaJogo(data = { lives: 3 }) {
     const { larguraTotalMapa, alturaTotalMapa } = mapa;
 
     let spawnPlayerX = mapa.spawnPlayer.x, spawnPlayerY = mapa.spawnPlayer.y;
+    maiorXAlcancado = spawnPlayerX;
     const esqueletosSpawns = mapa.spawnsEsqueletos;
     const lobosSpawns = mapa.spawnsLobos;
     const spawnLich = mapa.spawnLich;
@@ -214,9 +275,19 @@ export async function cenaJogo(data = { lives: 3 }) {
     // Guardião mascarado (chefe de 2 fases): um para cada ponto "guardiao-spawn" do Tiled (o ponto marca os pés dele)
     mapa.spawnsGuardioes.forEach(spawn => {
         const guardiao = criarGuardiao(spawn.x, spawn.y);
+        guardiao.on("fase2", () => {
+            guardiaoEncontrado = true;
+            guardiaoFase2 = true;
+            guardiaoDanoFrac = Math.max(guardiaoDanoFrac, 0.5);
+        });
         guardiao.on("morreu", () => {
             barraGuardiao.esconder();
             avisoCentral("GUARDIÃO DERROTADO!", [120, 255, 120], 40, center().y - 200, 3);
+            guardiaoDerrotado = true;
+            guardiaoFase2 = true;
+            guardiaoDanoFrac = 1;
+            registrarInimigoEliminado();
+            desbloquearConquista("prata_primeiro_boss", "Algoz do Guardião", "PRATA");
         });
     });
 
@@ -298,10 +369,15 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
     }
 
+    // Aviso fixo na HUD enquanto o tempo não conta
+    if (modoLivre) {
+        add([ text("MODO LIVRE: TEMPO NÃO REGISTRADO", { size: 14, font: FONTE_TEXTO }), pos(25, 132), color(255, 140, 40), fixed(), z(102) ]);
+    }
+
     // --- CHEAT DE TESTE: DIGITAR "godmod" ---
     // Deixa o personagem imortal e com o item Asas ativo com tempo infinito
     const hudGodmod = add([
-        text("GODMOD ATIVO", { size: 14, font: FONTE_TEXTO }),
+        text("GODMOD ATIVO - SEM REGISTRO", { size: 14, font: FONTE_TEXTO }),
         pos(25, 110),
         color(255, 215, 0),
         fixed(),
@@ -323,6 +399,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
         player.ativarVoo(Infinity);
         avisoCentral("GODMOD ATIVADO!", CORES.ouro, 36, center().y - 160, 2);
+        avisoCentral("TEMPO E ESTATÍSTICAS NÃO SERÃO REGISTRADOS", [255, 140, 40], 20, center().y - 120, 3);
     }
 
     if (window.godmodAtivo) {
@@ -346,33 +423,157 @@ export async function cenaJogo(data = { lives: 3 }) {
     function danificarGuardiao(guardiao, dano, direcao) {
         if (guardiao.morto) return;
         guardiao.receberDano(dano, direcao);
+        guardiaoEncontrado = true;
+        guardiaoDanoFrac = Math.max(guardiaoDanoFrac, 1 - guardiao.hp / guardiao.maxHp);
+        if (guardiao.fase === 2) guardiaoFase2 = true;
+        if (guardiao.morto) guardiaoDerrotado = true;
         barraGuardiao.definir(guardiao.hp / guardiao.maxHp);
         if (!guardiao.morto) barraGuardiao.mostrar();
+    }
+
+    function calcularProgressoAtual(statusForcado = null) {
+        if (statusForcado === "ZEROU") {
+            maiorProgressoRun = 100;
+            return {
+                faseLabel: "Fase 2 - Caverna",
+                progressoFase: 100,
+                progressoPercentual: 100,
+                parteConcluida: "Jogo Completo (Lich Derrotado)"
+            };
+        }
+
+        const possuiChave = sistemaInventario.itens.some(i => i.tipo === "chave");
+
+        if (idLevel === "level-1") {
+            if (statusForcado === "FASE_CONCLUIDA") {
+                maiorProgressoRun = Math.max(maiorProgressoRun, 40);
+                return {
+                    faseLabel: "Fase 1 - Floresta",
+                    progressoFase: 100,
+                    progressoPercentual: 40,
+                    parteConcluida: "Fase 1 - Floresta (Concluída)"
+                };
+            }
+
+            const guardiaoX = (mapa.spawnsGuardioes && mapa.spawnsGuardioes[0])
+                ? mapa.spawnsGuardioes[0].x
+                : (mapa.fimLevel ? mapa.fimLevel.x : larguraTotalMapa);
+
+            let progressoFase = 0;
+            let progressoPercentual = 0;
+            let parteConcluida = "Fase 1 - Floresta";
+
+            if (guardiaoDerrotado) {
+                progressoFase = possuiChave ? 97 : 95;
+                progressoPercentual = possuiChave ? 39 : 38;
+                parteConcluida = possuiChave
+                    ? "Fase 1 - Floresta (Guardião Derrotado + Chave)"
+                    : "Fase 1 - Floresta (Guardião Derrotado)";
+            } else if (guardiaoFase2) {
+                const f2 = Math.max(0, Math.min(1, (guardiaoDanoFrac - 0.5) / 0.5));
+                progressoFase = 80 + Math.round(f2 * 13);
+                progressoPercentual = 31 + Math.round(f2 * 5);
+                parteConcluida = "Fase 1 - Floresta (Boss Guardião - 2ª Fase)";
+            } else if (guardiaoEncontrado || guardiaoDanoFrac > 0) {
+                const f1 = Math.max(0, Math.min(1, guardiaoDanoFrac / 0.5));
+                progressoFase = 66 + Math.round(f1 * 11);
+                progressoPercentual = Math.min(30, Math.max(26, Math.round(progressoFase * 0.39)));
+                parteConcluida = "Fase 1 - Floresta (Boss Guardião - 1ª Fase)";
+            } else {
+                const destinoX = Math.max(spawnPlayerX + 100, guardiaoX);
+                const fracao = Math.max(0, Math.min(1, (maiorXAlcancado - spawnPlayerX) / (destinoX - spawnPlayerX)));
+                progressoFase = Math.min(65, Math.round(fracao * 60) + (possuiChave ? 5 : 0));
+                progressoPercentual = Math.min(25, Math.round(progressoFase * 0.39));
+                parteConcluida = possuiChave ? "Fase 1 - Floresta (Com a Chave)" : "Fase 1 - Floresta";
+            }
+
+            maiorProgressoRun = Math.max(maiorProgressoRun, progressoPercentual);
+            return {
+                faseLabel: "Fase 1 - Floresta",
+                progressoFase,
+                progressoPercentual,
+                parteConcluida
+            };
+        }
+
+        // Fase 2 (Caverna): mais distante que a Fase 1 (41% a 99% do jogo)
+        let progressoFase = 0;
+        let progressoPercentual = 41;
+        let parteConcluida = "Fase 2 - Caverna";
+
+        if (maiorDanoLichFrac >= 0.5) {
+            const f2 = Math.max(0, Math.min(1, (maiorDanoLichFrac - 0.5) / 0.5));
+            progressoFase = 80 + Math.round(f2 * 19);
+            progressoPercentual = 88 + Math.round(f2 * 11);
+            parteConcluida = "Fase 2 - Caverna (Boss Lich - 2ª Fase)";
+        } else if (maiorDanoLichFrac > 0) {
+            const f1 = Math.max(0, Math.min(1, maiorDanoLichFrac / 0.5));
+            progressoFase = 62 + Math.round(f1 * 16);
+            progressoPercentual = 77 + Math.round(f1 * 10);
+            parteConcluida = "Fase 2 - Caverna (Boss Lich - 1ª Fase)";
+        } else {
+            const destinoX = Math.max(spawnPlayerX + 100, spawnLich ? spawnLich.x : larguraTotalMapa);
+            const fracao = Math.max(0, Math.min(1, (maiorXAlcancado - spawnPlayerX) / (destinoX - spawnPlayerX)));
+            progressoFase = Math.round(fracao * 60);
+            progressoPercentual = 41 + Math.round(fracao * 35);
+            parteConcluida = "Fase 2 - Caverna";
+        }
+
+        maiorProgressoRun = Math.max(maiorProgressoRun, progressoPercentual);
+        return {
+            faseLabel: "Fase 2 - Caverna",
+            progressoFase,
+            progressoPercentual,
+            parteConcluida
+        };
     }
 
     // =========================================================================
     // FUNÇÃO DE REGISTRO E COMUNICAÇÃO COM O SERVIDOR (API)
     // =========================================================================
-    async function finalizarFase(statusVitoria) {
-        if (jogoEncerrado) return;
-        jogoEncerrado = true;
+    async function registrarEventoPartida(statusEvento, { encerrarCena = true, mortesAtual = mortesNaPartida } = {}) {
+        if (encerrarCena) {
+            if (jogoEncerrado) return;
+            jogoEncerrado = true;
+        }
 
         const tempoTotal = Math.floor(tempoDecorridoSegundos);
         hudTempo.text = `TEMPO: ${formatarTempo(tempoTotal)}`;
+        const { faseLabel, progressoFase, progressoPercentual, parteConcluida } = calcularProgressoAtual(statusEvento);
+
+        if (semRegistroAtivo()) return tempoTotal;   // modo livre ou godmod: nada é enviado ao servidor
 
         const dadosPartida = {
-            status: statusVitoria ? "VITORIA" : "DERROTA",
+            status: statusEvento,
             tempoSegundos: tempoTotal,
+            fase: faseLabel,
+            mortes: mortesAtual,
+            inimigosEliminados,
+            progressoFase,
+            progressoPercentual,
+            parteConcluida,
             username: localStorage.getItem("loggedUser") || localStorage.getItem("username") || "Jogador"
         };
 
         // Envia os dados para a rota do server.js
         try {
-            await fetch('/api/score', {
+            const resp = await fetch('/api/score', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(dadosPartida)
             });
+            const res = await resp.json().catch(() => ({}));
+            if (resp.ok && Array.isArray(res.newlyUnlockedAchievements) && res.newlyUnlockedAchievements.length > 0) {
+                res.newlyUnlockedAchievements.forEach((conq, idx) => {
+                    const corTrofeu = conq.tier === 'RARA'
+                        ? [190, 140, 255]
+                        : (conq.tier === 'OURO' ? CORES.ouro : [216, 222, 233]);
+                    avisoCentral(`TROFÉU ${conq.tier}: ${conq.title}!`, corTrofeu, 24, center().y - 230 + (idx * 34), 3.4);
+                });
+                if (typeof window.atualizarTrofeusUI === "function") {
+                    window.atualizarTrofeusUI();
+                }
+            }
         } catch (error) {
             console.error("Erro ao sincronizar pontuação com a web:", error);
         }
@@ -384,12 +585,22 @@ export async function cenaJogo(data = { lives: 3 }) {
     function encerrarJogoPorVitoria() {
         if (jogoEncerrado) return;
         const tempoFinal = Math.floor(tempoDecorridoSegundos);
-        finalizarFase(true);
+        registrarEventoPartida("ZEROU", { encerrarCena: true });
+
+        desbloquearConquista("prata_zerar_jogo", "Mago Vitorioso", "PRATA");
+        if (tempoDecorridoSegundos < 180) {
+            desbloquearConquista("ouro_zerar_3min", "Mago Relâmpago", "OURO");
+        }
+        if (mortesNaPartida === 0) {
+            desbloquearConquista("ouro_zerar_sem_morrer", "Imortal de DEVES", "OURO", { requireZeroDeaths: true });
+        }
+
         player.isInvulnerable = true;   // nada machuca o jogador no final
 
         // limpa tudo o que ainda pode causar dano
         get("projetilLich").forEach(p => { if (p.somLoop) p.somLoop.paused = true; destroy(p); });
         get("raioLich").forEach(r => destroy(r));
+        get("cabecaLich").forEach(c => destroy(c));
         get("avisoRaio").forEach(a => destroy(a));
         get("ataqueInimigo").forEach(a => destroy(a));
 
@@ -407,7 +618,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         wait(passo * inimigos.length + 2, () => {
             musicaFase.paused = true;
-            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal });
+            go("vitoria", { lives: currentLives, level: idLevel, tempo: tempoFinal, semRegistro: semRegistroAtivo() });
         });
     }
 
@@ -415,8 +626,13 @@ export async function cenaJogo(data = { lives: 3 }) {
         if (player.godMode || jogoEncerrado) return;
         
         const tempoFinal = Math.floor(tempoDecorridoSegundos);
-        // Registra derrota no servidor antes de transacionar
-        finalizarFase(false);
+        const novasMortes = mortesNaPartida + 1;
+        const vidasRestantes = currentLives - 1;
+        const statusMorte = vidasRestantes <= 0 ? "GAME_OVER" : "MORTE";
+        const progressoMorte = calcularProgressoAtual(statusMorte);
+
+        // Registra separadamente MORTE (perdeu vida e continua) ou GAME_OVER (zerou as vidas)
+        registrarEventoPartida(statusMorte, { encerrarCena: true, mortesAtual: novasMortes });
 
         if (musicaFase) {
             musicaFase.paused = true;
@@ -428,7 +644,21 @@ export async function cenaJogo(data = { lives: 3 }) {
         });
 
         play("som_morte_jogador", { volume: 0.8 });
-        go("death", { lives: currentLives - 1, level: idLevel, tempo: tempoFinal });
+        go("death", {
+            lives: vidasRestantes,
+            level: idLevel,
+            tempo: tempoFinal,
+            mortes: novasMortes,
+            inimigosEliminados,
+            conquistasRun: Array.from(conquistasDesbloqueadasNestaRun),
+            maiorProgressoRun,
+            guardiaoDerrotado,
+            progressoFase: progressoMorte.progressoFase,
+            progressoJogo: progressoMorte.progressoPercentual,
+            faseLabel: progressoMorte.faseLabel,
+            parteConcluida: progressoMorte.parteConcluida,
+            semRegistro: semRegistroAtivo(),
+        });
     }
 
     function causarDanoJogador(quantidadeDano, posInimigoX) {
@@ -460,8 +690,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         player.isKnockbacked = true; 
         const direcaoPerigo = (player.pos.x > posInimigoX) ? 1 : -1;
-        player.pos.x += direcaoPerigo * 60;
-        player.pos.y -= 15;
+        deslocarSemAtravessar(player, direcaoPerigo * 60, -15); // em passos curtos: não atravessa paredes
 
         wait(0.15, () => {
             player.isKnockbacked = false;
@@ -513,9 +742,36 @@ export async function cenaJogo(data = { lives: 3 }) {
         player.paused = true;
         if (musicaFase) musicaFase.paused = true;
         avisoCentral("FASE CONCLUÍDA!", [120, 255, 120], 56);
+
+        // Registra que o jogador passou de fase (separado de morte/game over/zerar)
+        registrarEventoPartida("FASE_CONCLUIDA", { encerrarCena: false });
+
+        // Conquistas da primeira fase (podem ser conquistadas mesmo morrendo, se não deu Game Over)
+        if (idLevel === "level-1") {
+            if (tempoDecorridoSegundos <= 180) {
+                desbloquearConquista("prata_fase1_3min", "Velocista da Floresta", "PRATA");
+            }
+            if (tempoDecorridoSegundos < 60) {
+                desbloquearConquista("ouro_fase1_1min", "Relâmpago da Floresta", "OURO");
+            }
+        }
+
         wait(2, () => {
-            if (level.proximoLevel) go("game", { lives: currentLives, level: level.proximoLevel, tempo: tempoDecorridoSegundos });
-            else go("menu");
+            if (level.proximoLevel) {
+                go("game", {
+                    lives: currentLives,
+                    level: level.proximoLevel,
+                    tempo: tempoDecorridoSegundos,
+                    mortes: mortesNaPartida,
+                    inimigosEliminados,
+                    conquistasRun: Array.from(conquistasDesbloqueadasNestaRun),
+                    maiorProgressoRun: 40,
+                    guardiaoDerrotado,
+                    semRegistro: semRegistroAtivo(),
+                });
+            } else {
+                go("menu");
+            }
         });
     });
 
@@ -547,7 +803,7 @@ export async function cenaJogo(data = { lives: 3 }) {
 
         if (enemy.hp > 0) {
             play("som_quebrar", { volume: 0.3 });
-            enemy.pos.x += dirEmpurrao * 8;
+            deslocarSemAtravessar(enemy, dirEmpurrao * 8, 0);
 
             if (enemy.flashCtrl) enemy.flashCtrl.cancel();
             let piscadas = 0;
@@ -565,11 +821,11 @@ export async function cenaJogo(data = { lives: 3 }) {
         }
 
         play("som_quebrar", { volume: 0.7 });
-        enemy.isDead = true; 
+        enemy.isDead = true;
+        registrarInimigoEliminado();
         if (enemy.flashCtrl) enemy.flashCtrl.cancel();
         enemy.opacity = 1;
-        enemy.pos.x += dirEmpurrao * 25;
-        enemy.pos.y -= 10;
+        deslocarSemAtravessar(enemy, dirEmpurrao * 25, -10);
         
         enemy.use(sprite("esqueleto_caido")); 
         enemy.use(scale(0.08));
@@ -613,7 +869,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         lobo.hp -= dano;
 
         if (lobo.hp > 0) {
-            lobo.pos.x += dirEmpurrao * 8;
+            deslocarSemAtravessar(lobo, dirEmpurrao * 8, 0);
             if (lobo.flashCtrl) lobo.flashCtrl.cancel();
             let piscadas = 0;
             lobo.flashCtrl = loop(0.1, () => {
@@ -629,10 +885,11 @@ export async function cenaJogo(data = { lives: 3 }) {
             return;
         }
 
-        lobo.pos.x += dirEmpurrao * 15; 
+        deslocarSemAtravessar(lobo, dirEmpurrao * 15, 0);
         flutuar(`-${dano}`, lobo.pos.x, lobo.pos.y - 40, [255, 50, 50], 14, 0.5);
     
         // Isso dispara o evento lobo.on("death") criado no lobos.js
+        registrarInimigoEliminado();
         lobo.trigger("death"); 
     }
 
@@ -648,6 +905,12 @@ export async function cenaJogo(data = { lives: 3 }) {
 
     player.onCollide("raioLich", (raio) => {
         causarDanoJogador(80, raio.pos.x);
+    });
+
+    // Cabeça do Lich (fase 2): só machuca durante a investida
+    player.onCollideUpdate("cabecaLich", (cabeca) => {
+        if (!cabeca.investindo) return;
+        causarDanoJogador(FASE2.cabeca.dano, cabeca.pos.x);
     });
 
     onCollide("ataqueJogador", "enemy", (ataque, enemy) => {
@@ -687,6 +950,7 @@ export async function cenaJogo(data = { lives: 3 }) {
         
         bola.explodir();   // A bola de fogo some com um clarão
         corvo.explodir();  // O corvo morre instantaneamente (1 hit)
+        registrarInimigoEliminado();
         
         // Opcional: Feedback visual do acerto
         flutuar("HIT!", corvo.pos.x, corvo.pos.y - 20, [255, 150, 50], 12, 0.4);
@@ -696,6 +960,7 @@ export async function cenaJogo(data = { lives: 3 }) {
     onCollide("ataqueJogador", "corvo", (ataque, corvo) => {
         if (!corvo.ativo || corvo.explodindo) return;
         corvo.explodir();
+        registrarInimigoEliminado();
         
         flutuar("HIT!", corvo.pos.x, corvo.pos.y - 20, [255, 150, 50], 12, 0.4);
     });
@@ -704,6 +969,7 @@ export async function cenaJogo(data = { lives: 3 }) {
     onCollide("ataqueBaixoJogador", "corvo", (ataque, corvo) => {
         if (!corvo.ativo || corvo.explodindo) return;
         corvo.explodir();
+        registrarInimigoEliminado();
         
         flutuar("HIT!", corvo.pos.x, corvo.pos.y - 20, [255, 150, 50], 12, 0.4);
     });
@@ -731,6 +997,25 @@ export async function cenaJogo(data = { lives: 3 }) {
         bola.explodir();
     });
 
+    // Fase 2 do Lich: só a cabeça voadora leva dano (e tira a vida do Lich)
+    function danificarCabecaLich(cabeca, dano, empurrao, direcao) {
+        const corpo = cabeca.corpo;
+        if (!corpo || corpo.isDead || cabeca.imune > 0) return false;
+        cabeca.imune = 0.35;   // não leva dois golpes do mesmo ataque
+        processarDanoBoss(corpo, dano, empurrao, direcao, cabeca);
+        return true;
+    }
+    onCollide("ataqueJogador", "cabecaLich", (ataque, cabeca) => {
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 40, (cabeca.pos.x > player.pos.x) ? 1 : -1)) destroy(ataque);
+    });
+    onCollide("ataqueBaixoJogador", "cabecaLich", (ataque, cabeca) => {
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 40, (cabeca.pos.x > player.pos.x) ? 1 : -1)) destroy(ataque);
+    });
+    onCollide("bolaDeFogoJogador", "cabecaLich", (bola, cabeca) => {
+        if (bola.acabou) return;
+        if (danificarCabecaLich(cabeca, BALANCEAMENTO.dano.espada, 25, bola.dir)) bola.explodir();
+    });
+
     // Espada e bola de fogo vs Guardião
     onCollide("ataqueJogador", "guardiao", (ataque, guardiao) => {
         if (guardiao.morto) return;
@@ -748,43 +1033,56 @@ export async function cenaJogo(data = { lives: 3 }) {
         bola.explodir();
     });
 
-    function processarDanoBoss(boss, dano = BALANCEAMENTO.dano.espada, empurrao = 30, direcao = (boss.pos.x > player.pos.x) ? 1 : -1) {
+    // alvo = a cabeça voadora quando o golpe veio dela (fase 2). Na fase 2, bater no corpo só empurra: sem dano.
+    function processarDanoBoss(boss, dano = BALANCEAMENTO.dano.espada, empurrao = 30, direcao = (boss.pos.x > player.pos.x) ? 1 : -1, cabeca = null) {
         if (boss.isDead) return;
+
+        if (boss.fase === 2 && !cabeca) {
+            deslocarSemAtravessar(boss, direcao * empurrao, -10);
+            flutuar("0", boss.pos.x, boss.pos.y - 40, [170, 170, 170], 12, 0.3);
+            return;
+        }
 
         play("dano_lich", { volume: 0.9 });
 
+        const alvoVisual = cabeca || boss;
         let piscadas = 0;
         const intervaloFlash = loop(0.1, () => {
-            boss.opacity = boss.opacity === 1 ? 0.3 : 1;
+            if (!alvoVisual.exists()) { intervaloFlash.cancel(); return; }
+            alvoVisual.opacity = alvoVisual.opacity === 1 ? 0.3 : 1;
             piscadas++;
             if (piscadas >= 4) {
-                boss.opacity = 1;
+                alvoVisual.opacity = 1;
                 intervaloFlash.cancel();
             }
         });
 
-        boss.pos.x += direcao * empurrao; 
-        boss.pos.y -= 10; 
+        if (cabeca) deslocarSemAtravessar(cabeca, direcao * empurrao, -10);
+        else deslocarSemAtravessar(boss, direcao * empurrao, -10);
 
         // Se for o primeiro golpe, revela a barra de vida no topo da tela!
         barraLich.mostrar();
 
         boss.hp = Math.max(0, boss.hp - dano); // Tira a vida conforme o ataque
+        maiorDanoLichFrac = Math.max(maiorDanoLichFrac, 1 - boss.hp / boss.maxHp);
         
         // Atualiza a largura visual da barra vermelha proporcionalmente
         barraLich.definir(boss.hp / boss.maxHp);
 
         // Efeitinho de texto de dano
-        flutuar(`-${dano}`, boss.pos.x, boss.pos.y - 40, [255, 255, 0], 14, 0.4);
+        flutuar(`-${dano}`, alvoVisual.pos.x, alvoVisual.pos.y - 40, [255, 255, 0], 14, 0.4);
 
         // Se a vida chegar a zero, o Lich morre!
         if (boss.hp <= 0) {
             boss.isDead = true;
+            registrarInimigoEliminado();
 
             const tempoFinal = Math.floor(tempoDecorridoSegundos);
 
             play("morte_lich", { volume: 0.9 });
             criarExplosaoAzul(boss.pos);
+            if (cabeca) criarExplosaoVerde(cabeca.pos);
+            get("cabecaLich").forEach(c => destroy(c));
             destroy(boss);
 
             // Esconde a barra de vida após derrotá-lo
@@ -792,13 +1090,13 @@ export async function cenaJogo(data = { lives: 3 }) {
 
             // Mensagem de vitória do chefe + tempo registrado centralizados na tela do jogador
             avisoCentral("CHEFE DERROTADO!", [120, 255, 120], 40, center().y - 200, 3);
-            avisoCentral(`TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
+            avisoCentral(semRegistroAtivo() ? `MODO LIVRE: TEMPO NÃO REGISTRADO (${formatarTempo(tempoFinal)})` : `TEMPO REGISTRADO: ${formatarTempo(tempoFinal)}`, CORES.ouro, 26, center().y - 150, 3);
 
             // Nos levels em que o Lich é o chefe final (levels.js: fimAoDerrotarLich) o jogo termina aqui
             if (level.fimAoDerrotarLich) {
                 encerrarJogoPorVitoria();
             } else {
-                finalizarFase(true);
+                registrarEventoPartida("FASE_CONCLUIDA", { encerrarCena: false });
             }
         }
     }
@@ -819,6 +1117,7 @@ export async function cenaJogo(data = { lives: 3 }) {
     });
 
     player.onUpdate(() => {
+        maiorXAlcancado = Math.max(maiorXAlcancado, player.pos.x);
         const targetPos = player.pos;
         const currentCam = camPos();
         let newX = currentCam.x + (targetPos.x - currentCam.x) * 0.2;

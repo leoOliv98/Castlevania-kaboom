@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - DEVES</title>
     <link rel="stylesheet" href="/css/portal.css">
+    <meta name="theme-color" content="#0a0a0c">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" href="/icons/favicon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="DEVES">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="/js/pwa.js" defer></script>
 </head>
 <body>
     <div class="login-container">
@@ -22,6 +31,7 @@
                 <button type="submit" class="btn-login">Entrar</button>
             </form>
             <p class="register-link">Ainda não tem conta? <a href="/register.html">Registre-se</a></p>
+            <button type="button" class="btn-login" data-instalar-app id="btn-baixar-app" style="margin-top:14px;background:transparent;border:2px solid var(--gold);color:var(--gold-light);">📲 Instalar app</button>
         </div>
     </div>
 

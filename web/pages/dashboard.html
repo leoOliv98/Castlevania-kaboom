@@ -5,12 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DEVES - Dashboard</title>
     <link rel="stylesheet" href="/css/portal.css">
+    <meta name="theme-color" content="#0a0a0c">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" href="/icons/favicon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="DEVES">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="/js/pwa.js" defer></script>
 </head>
 <body>
     <nav class="navbar">
         <div class="nav-brand">DEVES</div>
         <div class="nav-user">
-            Bem-vindo, <span id="display-username">Jogador</span>!
+            <div class="nav-actions">
+                <button type="button" class="nav-icon-btn" id="btn-notifications" title="Notificações">
+                    🔔
+                    <span class="nav-badge" id="notif-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends" title="Amigos">
+                    👥
+                    <span class="nav-badge nav-badge-gold" id="friends-badge" style="display: none;">0</span>
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-friends-ranking" title="Melhores Tempos dos Amigos">
+                    ⏱️
+                </button>
+                <button type="button" class="nav-icon-btn" id="btn-trophies" title="Troféus e Conquistas">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/>
+                    </svg>
+                    <span class="nav-badge nav-badge-gold" id="trophies-badge" style="display: none;">0</span>
+                </button>
+            </div>
+            <span class="nav-greeting">Bem-vindo, <span id="display-username">Jogador</span> <span class="user-id-tag" id="display-userid"></span>!</span>
             <button type="button" class="btn-admin" id="btn-toggle-admin" style="display: none;">👑 Painel Admin (Usuários)</button>
             <a href="/login.html" class="btn-logout" id="btn-logout">Sair</a>
         </div>
@@ -48,35 +76,103 @@
             </a>
         </section> 
 
+        <section class="trophies-section" id="trophies-section">
+            <div class="trophies-header-row">
+                <h2>Sala de Troféus &amp; Conquistas</h2>
+                <span class="trophies-progress-pill" id="trophies-summary-badge">0 / 10 conquistados</span>
+            </div>
+            <p class="trophies-subtitle">Prata e Ouro podem ser conquistados mesmo morrendo (sem dar Game Over). Apenas "Imortal de DEVES" exige zero mortes; Top 5 e Top 1 são conquistas fixas.</p>
+
+            <div class="trophies-tier-block">
+                <h3 class="tier-heading tier-heading-rare">💎 Troféu Mais Raro (Top 1 Global Fixo)</h3>
+                <div class="trophies-grid" id="trophies-rare-grid">
+                    <p class="social-item-sub">Carregando conquista...</p>
+                </div>
+            </div>
+
+            <div class="trophies-tier-block">
+                <h3 class="tier-heading tier-heading-silver">🥈 Troféus Nível Prata</h3>
+                <div class="trophies-grid" id="trophies-silver-grid">
+                    <p class="social-item-sub">Carregando conquistas...</p>
+                </div>
+            </div>
+
+            <div class="trophies-tier-block">
+                <h3 class="tier-heading tier-heading-gold">🥇 Troféus Nível Ouro</h3>
+                <div class="trophies-grid" id="trophies-gold-grid">
+                    <p class="social-item-sub">Carregando conquistas...</p>
+                </div>
+            </div>
+        </section>
+
         <section class="user-history-section" style="margin-top: 40px;">
-            <h2>Suas Últimas 5 Partidas</h2>
+            <h2>Histórico de Partidas e Resultados</h2>
+            <div class="stats-summary-grid" id="user-stats-summary">
+                <div class="stat-card stat-zerou">
+                    <span class="stat-value" id="stats-zerou">0</span>
+                    <span class="stat-label">Zerou o Jogo</span>
+                </div>
+                <div class="stat-card stat-fase">
+                    <span class="stat-value" id="stats-fases">0</span>
+                    <span class="stat-label">Passou de Fase</span>
+                </div>
+                <div class="stat-card stat-morte">
+                    <span class="stat-value" id="stats-mortes">0</span>
+                    <span class="stat-label">Mortes (Perdeu Vida)</span>
+                </div>
+                <div class="stat-card stat-gameover">
+                    <span class="stat-value" id="stats-gameovers">0</span>
+                    <span class="stat-label">Game Over</span>
+                </div>
+                <div class="stat-card stat-progresso">
+                    <span class="stat-value" id="stats-melhor-progresso">0%</span>
+                    <span class="stat-label">Melhor Progresso</span>
+                </div>
+            </div>
+
+            <div class="best-run-banner" id="user-best-run-card" style="display: none;">
+                <div class="best-run-info">
+                    <span class="best-run-tag">⏱️ Seu Melhor Tempo / Marca</span>
+                    <strong class="best-run-title" id="best-run-title">-</strong>
+                    <span class="best-run-detail" id="best-run-detail">-</span>
+                </div>
+                <div class="best-run-metrics">
+                    <span class="best-run-time" id="best-run-time">--:--</span>
+                    <div class="progress-cell" id="best-run-progress" style="width: 155px;"></div>
+                </div>
+            </div>
+
             <table class="user-history-table leaderboard-table">
                 <thead>
                     <tr>
-                        <th>Status</th>
+                        <th>Resultado</th>
+                        <th>Parte / Fase</th>
+                        <th>Progresso</th>
                         <th>Tempo</th>
+                        <th>Abates / Mortes</th>
                         <th>Data / Hora</th>
                     </tr>
                 </thead>
                 <tbody id="user-history-tbody">
-                    <tr><td colspan="3" style="text-align: center;">Carregando seu histórico...</td></tr>
+                    <tr><td colspan="6" style="text-align: center;">Carregando seu histórico...</td></tr>
                 </tbody>
             </table>
         </section>
 
         <section class="leaderboard-section">
-            <h2>Top 10 - Melhores Tempos (Speedruns)</h2>
+            <h2>Top 5 Global - Melhores Tempos (Zeraram o Jogo)</h2>
             <table class="leaderboard-table">
                 <thead>
                     <tr>
                         <th>Posição</th>
                         <th>Jogador</th>
                         <th>Tempo de Conclusão</th>
+                        <th>Data</th>
                     </tr>
                 </thead>
                 <tbody id="leaderboard-tbody">
                     <!-- Os dados do banco serão inseridos aqui dinamicamente pelo script -->
-                    <tr><td colspan="3" style="text-align: center;">Carregando ranking...</td></tr>
+                    <tr><td colspan="4" style="text-align: center;">Carregando ranking...</td></tr>
                 </tbody>
             </table>
         </section>

@@ -14,5 +14,36 @@ CREATE TABLE IF NOT EXISTS scores (
     username VARCHAR(50) NOT NULL,
     status VARCHAR(20) NOT NULL,
     tempo_segundos INTEGER NOT NULL,
+    fase VARCHAR(50),
+    mortes INTEGER DEFAULT 0,
+    inimigos_eliminados INTEGER DEFAULT 0,
+    progresso_percentual INTEGER DEFAULT 0,
+    progresso_fase INTEGER DEFAULT 0,
+    parte_concluida VARCHAR(100),
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS fase VARCHAR(50);
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS mortes INTEGER DEFAULT 0;
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS inimigos_eliminados INTEGER DEFAULT 0;
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS progresso_percentual INTEGER DEFAULT 0;
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS progresso_fase INTEGER DEFAULT 0;
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS parte_concluida VARCHAR(100);
+
+CREATE TABLE IF NOT EXISTS friendships (
+    id SERIAL PRIMARY KEY,
+    requester_id INTEGER NOT NULL,
+    addressee_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDENTE',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    username VARCHAR(50) NOT NULL,
+    achievement_key VARCHAR(60) NOT NULL,
+    tier VARCHAR(20) NOT NULL,
+    unlocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
